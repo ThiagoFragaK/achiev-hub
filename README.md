@@ -131,7 +131,7 @@ Companion worker: [`steam-sync`](../steam-sync) consumes RabbitMQ jobs and write
 
 ## Docker
 
-Production-oriented Compose (`docker-compose.yml`) builds the API image and runs Postgres + RabbitMQ + API. Dev overlay (`docker-compose.dev.yml`) sets `ASPNETCORE_ENVIRONMENT=Development` and local OpenID origin. The API image build context is the **parent folder** (`MyApps`) so the sibling `steam-sync` `SteamSync.Shared` project is available (shared RabbitMQ contracts).
+Production-oriented Compose (`docker-compose.yml`) builds the API image and runs Postgres + RabbitMQ + API. Dev overlay (`docker-compose.dev.yml`) sets `ASPNETCORE_ENVIRONMENT=Development` and local OpenID origin.
 
 1. Copy the env template and set secrets:
 

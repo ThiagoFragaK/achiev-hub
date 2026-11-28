@@ -1,5 +1,5 @@
 using achiev_hub.Server.Domain.Entities;
-using SteamSync.Shared;
+using achiev_hub.Server.Infrastructure.Steam.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 

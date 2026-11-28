@@ -2,8 +2,8 @@ using System.Text;
 using System.Text.Json;
 using achiev_hub.Server.Application.Steam.Interfaces;
 using achiev_hub.Server.Infrastructure.Messaging.Interfaces;
+using achiev_hub.Server.Infrastructure.Steam.Contracts;
 using RabbitMQ.Client;
-using SteamSync.Shared.Messages;
 
 namespace achiev_hub.Server.Infrastructure.Steam;
 
@@ -31,7 +31,7 @@ public sealed class SteamSyncClient : ISteamSyncClient, IAsyncDisposable
             SteamId = steamId
         };
 
-        return PublishAsync(SyncQueueNames.FirstSync, job, cancellationToken, () =>
+        return PublishAsync(SteamSyncQueueNames.FirstSync, job, cancellationToken, () =>
             _logger.LogInformation(
                 "Published FirstSync job {JobId} for user {UserId} steam {SteamId}",
                 job.JobId,
@@ -50,7 +50,7 @@ public sealed class SteamSyncClient : ISteamSyncClient, IAsyncDisposable
             SteamId = steamId
         };
 
-        await PublishAsync(SyncQueueNames.SyncLibrary, job, cancellationToken, () =>
+        await PublishAsync(SteamSyncQueueNames.SyncLibrary, job, cancellationToken, () =>
             _logger.LogInformation(
                 "Published SyncLibrary job {JobId} for user {UserId} steam {SteamId}",
                 job.JobId,
@@ -76,8 +76,8 @@ public sealed class SteamSyncClient : ISteamSyncClient, IAsyncDisposable
         };
 
         var queue = SyncJobPriorities.IsHigh(job.Priority)
-            ? SyncQueueNames.UserAchievementsSyncHigh
-            : SyncQueueNames.UserAchievementsSyncLow;
+            ? SteamSyncQueueNames.UserAchievementsSyncHigh
+            : SteamSyncQueueNames.UserAchievementsSyncLow;
 
         await PublishAsync(queue, job, cancellationToken, () =>
             _logger.LogInformation(

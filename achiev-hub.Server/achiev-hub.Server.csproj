@@ -28,7 +28,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\steam-sync\src\SteamSync.Shared\SteamSync.Shared.csproj" />
     <ProjectReference Include="..\achiev-hub.client\achiev-hub.client.esproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
