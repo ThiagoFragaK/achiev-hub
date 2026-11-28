@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
+using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Infrastructure.Options;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace achiev_hub.Server.Infrastructure.Auth;
@@ -11,18 +11,20 @@ public sealed class SteamOpenIdValidator
     public const string StateCookieName = "achiev_hub_oid_state";
     private const string CallbackPath = "/api/auth/steam/callback";
     private static readonly Regex SteamId64Regex = new(@"^7656119\d{10}$", RegexOptions.Compiled);
+    private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan NonceLifetime = TimeSpan.FromHours(24);
 
     private readonly HttpClient _httpClient;
-    private readonly IMemoryCache _cache;
+    private readonly IAuthOneTimeTokenStore _tokens;
     private readonly SteamOpenIdOptions _options;
 
     public SteamOpenIdValidator(
         HttpClient httpClient,
-        IMemoryCache cache,
+        IAuthOneTimeTokenStore tokens,
         IOptions<SteamOpenIdOptions> options)
     {
         _httpClient = httpClient;
-        _cache = cache;
+        _tokens = tokens;
         _options = options.Value;
     }
 
@@ -38,20 +40,26 @@ public sealed class SteamOpenIdValidator
     public string BuildReturnTo(string state) =>
         QueryHelpers.AddQueryString(ResolveReturnToBase(request: null), "state", state);
 
-    public Uri BuildLoginRedirectUri(string state, HttpRequest request)
+    public async Task<Uri> BuildLoginRedirectUriAsync(
+        string state,
+        HttpRequest request,
+        CancellationToken cancellationToken = default)
     {
         var returnToBase = ResolveReturnToBase(request);
         var realm = ResolveRealm(request);
         var returnTo = QueryHelpers.AddQueryString(returnToBase, "state", state);
 
-        _cache.Set(
-            StateCacheKey(state),
+        var inserted = await _tokens.TryInsertAsync(
+            AuthOneTimeTokenPurposes.State,
+            state,
             returnTo,
-            new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10),
-                Size = 1
-            });
+            DateTimeOffset.UtcNow.Add(StateLifetime),
+            cancellationToken);
+
+        if (!inserted)
+        {
+            throw new InvalidOperationException("Failed to persist OpenID state (duplicate key).");
+        }
 
         var query = new Dictionary<string, string?>
         {
@@ -82,8 +90,17 @@ public sealed class SteamOpenIdValidator
         }
 
         if (string.IsNullOrWhiteSpace(stateFromCookie)
-            || !string.Equals(query["state"], stateFromCookie, StringComparison.Ordinal)
-            || !TryConsumeExpectedReturnTo(stateFromCookie, out var expectedReturnTo))
+            || !string.Equals(query["state"], stateFromCookie, StringComparison.Ordinal))
+        {
+            return SteamOpenIdResult.Fail("Invalid or reused OpenID state.");
+        }
+
+        var (stateOk, expectedReturnTo) = await _tokens.TryConsumeAsync(
+            AuthOneTimeTokenPurposes.State,
+            stateFromCookie,
+            cancellationToken);
+
+        if (!stateOk || string.IsNullOrEmpty(expectedReturnTo))
         {
             return SteamOpenIdResult.Fail("Invalid or reused OpenID state.");
         }
@@ -118,8 +135,15 @@ public sealed class SteamOpenIdValidator
             return SteamOpenIdResult.Fail("Missing openid.response_nonce.");
         }
 
-        var nonceKey = $"openid:nonce:{responseNonce}";
-        if (_cache.TryGetValue(nonceKey, out _))
+        // Claim nonce first so concurrent replays cannot both hit Steam.
+        var nonceInserted = await _tokens.TryInsertAsync(
+            AuthOneTimeTokenPurposes.Nonce,
+            responseNonce,
+            payload: null,
+            DateTimeOffset.UtcNow.Add(NonceLifetime),
+            cancellationToken);
+
+        if (!nonceInserted)
         {
             return SteamOpenIdResult.Fail("Replayed OpenID response.");
         }
@@ -129,14 +153,6 @@ public sealed class SteamOpenIdValidator
             return SteamOpenIdResult.Fail("Steam check_authentication failed.");
         }
 
-        _cache.Set(
-            nonceKey,
-            true,
-            new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24),
-                Size = 1
-            });
         return SteamOpenIdResult.Ok(steamId);
     }
 
@@ -177,20 +193,6 @@ public sealed class SteamOpenIdValidator
         return $"{request.Scheme}://{request.Host.Value}".TrimEnd('/');
     }
 
-    private bool TryConsumeExpectedReturnTo(string state, out string expectedReturnTo)
-    {
-        expectedReturnTo = "";
-        var key = StateCacheKey(state);
-        if (!_cache.TryGetValue(key, out string? stored) || string.IsNullOrEmpty(stored))
-        {
-            return false;
-        }
-
-        _cache.Remove(key);
-        expectedReturnTo = stored;
-        return true;
-    }
-
     private async Task<bool> CheckAuthenticationAsync(IQueryCollection query, CancellationToken cancellationToken)
     {
         var form = new Dictionary<string, string>();
@@ -210,8 +212,6 @@ public sealed class SteamOpenIdValidator
         return body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Any(line => string.Equals(line, "is_valid:true", StringComparison.OrdinalIgnoreCase));
     }
-
-    private static string StateCacheKey(string state) => $"openid:state:{state}";
 }
 
 public sealed record SteamOpenIdResult(bool Success, string? SteamId, string? Error)

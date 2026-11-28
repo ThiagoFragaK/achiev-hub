@@ -12,4 +12,6 @@ public class EmailVerification : IEntity
     public DateTime? VerifiedAt { get; set; }
     public string? ConsumeTokenHash { get; set; }
     public DateTime? ConsumeTokenExpiresAt { get; set; }
+    public int FailedAttempts { get; set; }
+    public DateTime? LockedUntil { get; set; }
 }

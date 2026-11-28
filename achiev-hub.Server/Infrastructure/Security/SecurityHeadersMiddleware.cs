@@ -25,7 +25,12 @@ public sealed class SecurityHeadersMiddleware
         headers["X-Frame-Options"] = "DENY";
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
 
-        if (context.User.Identity?.IsAuthenticated == true)
+        // Always no-store on API routes — auth may not have run yet when this middleware executes.
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            headers["Cache-Control"] = "no-store";
+        }
+        else if (context.User.Identity?.IsAuthenticated == true)
         {
             headers["Cache-Control"] = "no-store";
         }

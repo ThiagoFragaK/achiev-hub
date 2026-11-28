@@ -31,6 +31,14 @@ public interface ISteamSyncService
         bool isManualRefresh = false,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Rate-limits the user, binds SteamId from the account, and enqueues a worker achievement sync job.
+    /// </summary>
+    Task<Guid> EnqueueManualGameAchievementSyncAsync(
+        int userId,
+        int appId,
+        CancellationToken cancellationToken = default);
+
     Task SyncAchievementsForUserAsync(
         int userId,
         string steamId,

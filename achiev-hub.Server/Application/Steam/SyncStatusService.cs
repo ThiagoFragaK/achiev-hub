@@ -2,7 +2,7 @@ using achiev_hub.Server.Application.Steam.Interfaces;
 using achiev_hub.Server.Application.Users.Interfaces;
 using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Domain.Enums;
-using achiev_hub.Server.Infrastructure.Steam.Contracts;
+using SteamSync.Shared;
 
 namespace achiev_hub.Server.Application.Steam;
 

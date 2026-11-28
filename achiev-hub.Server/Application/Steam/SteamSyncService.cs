@@ -7,6 +7,7 @@ using achiev_hub.Server.Application.Goals.Interfaces;
 using achiev_hub.Server.Application.Steam.Interfaces;
 using achiev_hub.Server.Application.Users.Interfaces;
 using achiev_hub.Server.Domain.Entities;
+using achiev_hub.Server.Domain.Interfaces;
 using achiev_hub.Server.Infrastructure.Auth;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -25,8 +26,10 @@ public class SteamSyncService : ISteamSyncService
     private readonly IUsersGameRepository _usersGames;
     private readonly IAchievementRepository _achievements;
     private readonly IUsersAchievementRepository _usersAchievements;
+    private readonly IRepository<ManualSyncRateLimit> _manualSyncLimits;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISteamApiClient _steamApiClient;
+    private readonly ISteamSyncClient _steamSyncClient;
     private readonly IMemoryCache _cache;
     private readonly IGoalService _goals;
     private readonly IHostEnvironment _environment;
@@ -38,8 +41,10 @@ public class SteamSyncService : ISteamSyncService
         IUsersGameRepository usersGames,
         IAchievementRepository achievements,
         IUsersAchievementRepository usersAchievements,
+        IRepository<ManualSyncRateLimit> manualSyncLimits,
         IUnitOfWork unitOfWork,
         ISteamApiClient steamApiClient,
+        ISteamSyncClient steamSyncClient,
         IMemoryCache cache,
         IGoalService goals,
         IHostEnvironment environment,
@@ -50,12 +55,52 @@ public class SteamSyncService : ISteamSyncService
         _usersGames = usersGames;
         _achievements = achievements;
         _usersAchievements = usersAchievements;
+        _manualSyncLimits = manualSyncLimits;
         _unitOfWork = unitOfWork;
         _steamApiClient = steamApiClient;
+        _steamSyncClient = steamSyncClient;
         _cache = cache;
         _goals = goals;
         _environment = environment;
         _logger = logger;
+    }
+
+    public async Task<Guid> EnqueueManualGameAchievementSyncAsync(
+        int userId,
+        int appId,
+        CancellationToken cancellationToken = default)
+    {
+        if (appId <= 0)
+        {
+            throw new BadRequestException("A valid appId is required.");
+        }
+
+        var user = await _users.GetTrackedByIdAsync(userId, cancellationToken)
+            ?? throw new NotFoundException($"User {userId} was not found.");
+
+        if (string.IsNullOrWhiteSpace(user.SteamId))
+        {
+            throw new BadRequestException("Steam ID is not linked to this account.");
+        }
+
+        await EnforceManualSyncRateLimitsAsync(userId, cancellationToken);
+        await RecordManualSyncAsync(userId, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var jobId = await _steamSyncClient.PublishUserAchievementsSyncAsync(
+            userId,
+            user.SteamId.Trim(),
+            appId,
+            priority: "high",
+            cancellationToken);
+
+        _logger.LogInformation(
+            "Enqueued manual achievement sync job {JobId} for user {UserId} app {AppId}",
+            jobId,
+            userId,
+            appId);
+
+        return jobId;
     }
 
     public async Task SyncLibraryAsync(
@@ -286,7 +331,7 @@ public class SteamSyncService : ISteamSyncService
 
         if (isManualRefresh)
         {
-            EnforceManualSyncRateLimits(userId);
+            await EnforceManualSyncRateLimitsAsync(userId, cancellationToken);
         }
         else if (usersGame.AchievementsSyncedAt is DateTimeOffset lastSynced)
         {
@@ -421,7 +466,7 @@ public class SteamSyncService : ISteamSyncService
 
         if (isManualRefresh)
         {
-            RecordManualSync(userId);
+            await RecordManualSyncAsync(userId, cancellationToken);
         }
 
         _logger.LogInformation(
@@ -586,7 +631,7 @@ public class SteamSyncService : ISteamSyncService
             .ToList();
     }
 
-    private void EnforceManualSyncRateLimits(int userId)
+    private async Task EnforceManualSyncRateLimitsAsync(int userId, CancellationToken cancellationToken)
     {
         if (_environment.IsDevelopment())
         {
@@ -595,7 +640,10 @@ public class SteamSyncService : ISteamSyncService
 
         var now = DateTimeOffset.UtcNow;
         var today = DateOnly.FromDateTime(now.UtcDateTime);
-        var state = _cache.Get<ManualSyncState>(ManualSyncCacheKey(userId));
+        var state = await _manualSyncLimits.FirstOrDefaultAsync(
+            r => r.UserId == userId,
+            trackChanges: false,
+            cancellationToken);
 
         if (state is null || state.Day != today)
         {
@@ -618,7 +666,7 @@ public class SteamSyncService : ISteamSyncService
         }
     }
 
-    private void RecordManualSync(int userId)
+    private async Task RecordManualSyncAsync(int userId, CancellationToken cancellationToken)
     {
         if (_environment.IsDevelopment())
         {
@@ -627,22 +675,36 @@ public class SteamSyncService : ISteamSyncService
 
         var now = DateTimeOffset.UtcNow;
         var today = DateOnly.FromDateTime(now.UtcDateTime);
-        var key = ManualSyncCacheKey(userId);
-        var existing = _cache.Get<ManualSyncState>(key);
-        var count = existing is not null && existing.Day == today
-            ? existing.Count + 1
-            : 1;
+        var existing = await _manualSyncLimits.FirstOrDefaultAsync(
+            r => r.UserId == userId,
+            trackChanges: true,
+            cancellationToken);
 
-        var state = new ManualSyncState(today, count, now);
-        var untilMidnight = new DateTimeOffset(today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) - now;
-        _cache.Set(
-            key,
-            state,
-            new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = untilMidnight > TimeSpan.Zero ? untilMidnight : TimeSpan.FromDays(1),
-                Size = 1
-            });
+        if (existing is null)
+        {
+            await _manualSyncLimits.AddAsync(
+                new ManualSyncRateLimit
+                {
+                    UserId = userId,
+                    Day = today,
+                    Count = 1,
+                    LastSyncAt = now
+                },
+                cancellationToken);
+        }
+        else if (existing.Day != today)
+        {
+            existing.Day = today;
+            existing.Count = 1;
+            existing.LastSyncAt = now;
+        }
+        else
+        {
+            existing.Count++;
+            existing.LastSyncAt = now;
+        }
+
+        await _manualSyncLimits.SaveChangesAsync(cancellationToken);
     }
 
     private async Task RefreshPlaytimeForGameAsync(
@@ -671,10 +733,6 @@ public class SteamSyncService : ISteamSyncService
             usersGame.LastPlayedUnix = owned.LastPlayedUnix;
         }
     }
-
-    private static string ManualSyncCacheKey(int userId) => $"manual-game-sync:{userId}";
-
-    private sealed record ManualSyncState(DateOnly Day, int Count, DateTimeOffset LastSyncAt);
 
     private sealed record SyncGameInput(
         int AppId,

@@ -1,12 +1,12 @@
 using achiev_hub.Server.Infrastructure.Messaging.Interfaces;
 using achiev_hub.Server.Infrastructure.Startup.Interfaces;
-using achiev_hub.Server.Infrastructure.Steam.Contracts;
 using RabbitMQ.Client;
+using SteamSync.Shared.Messages;
 
 namespace achiev_hub.Server.Infrastructure.Messaging;
 
 /// <summary>
-/// Declares every queue and dead-letter exchange in <see cref="SteamSyncQueueNames"/> at startup.
+/// Declares every queue and dead-letter exchange in <see cref="SyncQueueNames"/> at startup.
 /// Arguments must stay identical across deployments: RabbitMQ rejects a redeclare with different
 /// arguments (PRECONDITION_FAILED).
 /// After changing queue bounds (x-max-length / TTL), delete the existing queues once (or apply
@@ -16,13 +16,13 @@ public sealed class RabbitMqTopologyInitializer : IStartupTask
 {
     private static readonly (string Queue, string DeadLetterExchange, string DeadLetterQueue)[] QueuePairs =
     [
-        (SteamSyncQueueNames.Jobs, SteamSyncQueueNames.DeadLetterExchange, SteamSyncQueueNames.DeadLetterQueue),
-        (SteamSyncQueueNames.FirstSync, SteamSyncQueueNames.FirstSyncDeadLetterExchange, SteamSyncQueueNames.FirstSyncDeadLetterQueue),
-        (SteamSyncQueueNames.GamesListSync, SteamSyncQueueNames.GamesListSyncDeadLetterExchange, SteamSyncQueueNames.GamesListSyncDeadLetterQueue),
-        (SteamSyncQueueNames.UserAchievementsSyncHigh, SteamSyncQueueNames.UserAchievementsSyncHighDeadLetterExchange, SteamSyncQueueNames.UserAchievementsSyncHighDeadLetterQueue),
-        (SteamSyncQueueNames.UserAchievementsSyncLow, SteamSyncQueueNames.UserAchievementsSyncLowDeadLetterExchange, SteamSyncQueueNames.UserAchievementsSyncLowDeadLetterQueue),
-        (SteamSyncQueueNames.SyncLibrary, SteamSyncQueueNames.SyncLibraryDeadLetterExchange, SteamSyncQueueNames.SyncLibraryDeadLetterQueue),
-        (SteamSyncQueueNames.GlobalAchievementUpdate, SteamSyncQueueNames.GlobalAchievementUpdateDeadLetterExchange, SteamSyncQueueNames.GlobalAchievementUpdateDeadLetterQueue)
+        (SyncQueueNames.Jobs, SyncQueueNames.DeadLetterExchange, SyncQueueNames.DeadLetterQueue),
+        (SyncQueueNames.FirstSync, SyncQueueNames.FirstSyncDeadLetterExchange, SyncQueueNames.FirstSyncDeadLetterQueue),
+        (SyncQueueNames.GamesListSync, SyncQueueNames.GamesListSyncDeadLetterExchange, SyncQueueNames.GamesListSyncDeadLetterQueue),
+        (SyncQueueNames.UserAchievementsSyncHigh, SyncQueueNames.UserAchievementsSyncHighDeadLetterExchange, SyncQueueNames.UserAchievementsSyncHighDeadLetterQueue),
+        (SyncQueueNames.UserAchievementsSyncLow, SyncQueueNames.UserAchievementsSyncLowDeadLetterExchange, SyncQueueNames.UserAchievementsSyncLowDeadLetterQueue),
+        (SyncQueueNames.SyncLibrary, SyncQueueNames.SyncLibraryDeadLetterExchange, SyncQueueNames.SyncLibraryDeadLetterQueue),
+        (SyncQueueNames.GlobalAchievementUpdate, SyncQueueNames.GlobalAchievementUpdateDeadLetterExchange, SyncQueueNames.GlobalAchievementUpdateDeadLetterQueue)
     ];
 
     private readonly IRabbitMqConnectionFactory _connectionFactory;

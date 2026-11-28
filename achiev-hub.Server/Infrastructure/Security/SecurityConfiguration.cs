@@ -1,6 +1,5 @@
 using System.Text;
 using achiev_hub.Server.Infrastructure.Options;
-using Microsoft.Extensions.Options;
 
 namespace achiev_hub.Server.Infrastructure.Security;
 
@@ -11,6 +10,7 @@ public static class SecurityConfiguration
     /// <summary>
     /// Validates that Steam API key and JWT signing key are present and adequately strong.
     /// Development may use a local placeholder JWT key; Steam API key is always required.
+    /// Outside Development, SteamOpenId:PublicOrigin must be a non-empty non-localhost origin.
     /// </summary>
     public static void Validate(IConfiguration configuration, IHostEnvironment environment)
     {
@@ -48,12 +48,19 @@ public static class SecurityConfiguration
             var returnTo = openId.GetValue<string>("ReturnTo");
             var realm = openId.GetValue<string>("Realm");
             var publicOrigin = openId.GetValue<string>("PublicOrigin");
+
+            if (string.IsNullOrWhiteSpace(publicOrigin))
+            {
+                throw new InvalidOperationException(
+                    "SteamOpenId:PublicOrigin is required outside Development. " +
+                    "Set SteamOpenId__PublicOrigin to your public HTTPS origin (e.g. https://your-app.example).");
+            }
+
             if (ContainsLocalhost(returnTo) || ContainsLocalhost(realm) || ContainsLocalhost(publicOrigin))
             {
                 throw new InvalidOperationException(
                     "SteamOpenId ReturnTo/Realm/PublicOrigin must not use localhost outside Development. " +
-                    "Set SteamOpenId__PublicOrigin to your public HTTPS origin (e.g. https://your-app.example), " +
-                    "or leave them empty to derive from the incoming request host.");
+                    "Set SteamOpenId__PublicOrigin to your public HTTPS origin (e.g. https://your-app.example).");
             }
         }
     }

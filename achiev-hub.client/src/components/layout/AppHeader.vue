@@ -88,8 +88,7 @@ export default {
                 { to: '/games', label: 'My games', name: 'games' },
                 { to: '/stats', label: 'Stats', name: 'stats' },
                 { to: '/calculator', label: 'Calculator', name: 'calculator' },
-                { to: '/goals', label: 'Goals', name: 'goals' },
-                // { to: '/steam', label: 'Steam', name: 'steam' }
+                { to: '/goals', label: 'Goals', name: 'goals' }
             ]
         }
     },

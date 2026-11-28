@@ -4,20 +4,19 @@ using achiev_hub.Server.Application.Common.Interfaces;
 using achiev_hub.Server.Application.Steam.Interfaces;
 using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Domain.Enums;
-using achiev_hub.Server.Infrastructure.Auth;
 
 namespace achiev_hub.Server.Application.Auth;
 
 public class AuthenticationService : IAuthenticationService
 {
     private readonly IRepository<User> _users;
-    private readonly JwtTokenService _jwtTokenService;
+    private readonly IJwtTokenService _jwtTokenService;
     private readonly ISteamSyncClient _steamSyncClient;
     private readonly ILogger<AuthenticationService> _logger;
 
     public AuthenticationService(
         IRepository<User> users,
-        JwtTokenService jwtTokenService,
+        IJwtTokenService jwtTokenService,
         ISteamSyncClient steamSyncClient,
         ILogger<AuthenticationService> logger)
     {

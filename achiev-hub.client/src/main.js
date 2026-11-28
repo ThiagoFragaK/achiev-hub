@@ -9,5 +9,11 @@ import { createApp } from 'vue'
 import VueApexCharts from 'vue3-apexcharts'
 import App from './App.vue'
 import router from './router'
+import { bootstrapSession } from './lib/session'
 
-createApp(App).use(router).use(VueApexCharts).mount('#app')
+async function boot() {
+    await bootstrapSession()
+    createApp(App).use(router).use(VueApexCharts).mount('#app')
+}
+
+boot()

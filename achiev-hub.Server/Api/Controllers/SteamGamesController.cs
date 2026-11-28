@@ -158,33 +158,26 @@ public class SteamGamesController : ApiControllerBase
             return Unauthorized(new { message = "Invalid token" });
         }
 
-        var steamId = User.FindFirstValue("steam_id");
-        if (string.IsNullOrWhiteSpace(steamId))
-        {
-            return BadRequest(new { message = "Steam ID is missing from the token." });
-        }
-
         try
         {
-            await _steamSyncService.SyncGameAchievementsAsync(
+            var jobId = await _steamSyncService.EnqueueManualGameAchievementSyncAsync(
                 userId,
-                steamId,
                 appId,
-                isManualRefresh: true,
                 cancellationToken);
-            return Ok(new { success = true, message = "Achievements synced." });
+            return Accepted(new
+            {
+                enqueued = true,
+                jobId,
+                message = "Achievement sync queued."
+            });
         }
         catch (SteamSyncCooldownException ex)
         {
-            return StatusCode(StatusCodes.Status429TooManyRequests, new
-            {
-                message = ex.Message,
-                retryAfterSeconds = ex.RetryAfterSeconds
-            });
+            return HandleException(ex);
         }
         catch (Exception ex)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = ex.Message });
+            return HandleException(ex is SteamApiException ? ex : ex);
         }
     }
 
@@ -212,9 +205,11 @@ public class SteamGamesController : ApiControllerBase
                 message = "Library sync queued."
             });
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = ex.Message });
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                new { message = "Sync service is temporarily unavailable." });
         }
     }
 }

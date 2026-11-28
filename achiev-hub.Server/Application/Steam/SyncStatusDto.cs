@@ -1,4 +1,4 @@
-using achiev_hub.Server.Infrastructure.Steam.Contracts;
+using SteamSync.Shared;
 
 namespace achiev_hub.Server.Application.Steam;
 

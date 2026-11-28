@@ -17,13 +17,6 @@ public class UsersController : ApiControllerBase
         _users = users;
     }
 
-    [Authorize(Roles = "admin")]
-    [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<UserDto>>> GetAll(CancellationToken cancellationToken)
-    {
-        return Ok(await _users.GetAllAsync(cancellationToken));
-    }
-
     [HttpGet("{id:int}")]
     public async Task<ActionResult<UserDto>> GetById(int id, CancellationToken cancellationToken)
     {

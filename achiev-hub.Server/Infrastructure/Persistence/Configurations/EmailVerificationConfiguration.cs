@@ -29,6 +29,12 @@ public class EmailVerificationConfiguration : IEntityTypeConfiguration<EmailVeri
 
         builder.Property(e => e.ConsumeTokenExpiresAt);
 
+        builder.Property(e => e.FailedAttempts)
+            .IsRequired()
+            .HasDefaultValue(0);
+
+        builder.Property(e => e.LockedUntil);
+
         builder.HasIndex(e => e.Email).IsUnique();
     }
 }

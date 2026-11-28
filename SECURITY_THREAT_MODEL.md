@@ -1,8 +1,8 @@
 # SECURITY_THREAT_MODEL — AchievHub + SteamSync
 
-**Date:** 2026-10-30  
+**Date:** 2026-11-28  
 **Scope:** `achiev-hub` (ASP.NET Core API + Vue SPA) and companion worker `steam-sync` (shared Postgres + RabbitMQ).  
-**Auth model (as-built):** Steam ID + password → JWT Bearer; guest JWT without Steam proof. Steam OpenID 2.0 not implemented at audit start.  
+**Auth model (as-built):** Steam ID + password and Steam OpenID 2.0 → JWT in HttpOnly cookie; `TokenVersion` revocation with short-TTL memory cache.  
 **Canonical document:** this file in `achiev-hub`. `steam-sync` is treated as a trust-boundary component of the same system.
 
 ---
@@ -13,41 +13,42 @@
 
 | Method | Path | Auth | Notes |
 |--------|------|------|-------|
-| POST | `/api/login` | anon | SteamId + password → JWT |
-| POST | `/api/guest` | anon | JWT role `guest` for any SteamId string |
-| POST | `/api/logout` | auth | Bumps `TokenVersion` (non-guest) |
-| POST | `/api/register/validate-steam` | anon | Calls Steam `GetPlayerSummaries` |
+| POST | `/api/login` | anon + rate limit `auth` | SteamId + password → HttpOnly cookie |
+| POST | `/api/logout` | auth | Bumps `TokenVersion`, clears cookie |
+| GET | `/api/me` | auth | Session hydrate for SPA |
+| GET | `/api/auth/steam` | anon | Steam OpenID redirect |
+| GET | `/api/auth/steam/callback` | anon | OpenID assertion; one-time exchange code |
+| POST | `/api/auth/steam/exchange` | anon | Code → cookie |
+| POST | `/api/register/validate-steam` | anon + rate limit | Steam `GetPlayerSummaries` |
 | GET | `/api/register/status?steamId=` | anon | Sync/provisioning status |
-| POST | `/api/register/send-verification` | anon | SendGrid email code |
+| POST | `/api/register/send-verification` | anon + rate limit | SendGrid email code |
 | POST | `/api/register/confirm-code` | anon | |
-| POST | `/api/register` | anon | Creates user + enqueues FirstSync |
-| GET | `/api/steam/players/{steamId}` | auth | Steam profile proxy |
-| GET | `/api/steam/games/recent` | auth | `steamId` query unbound |
-| GET | `/api/steam/games/recent-achievements` | auth | Scoped to JWT user |
-| GET | `/api/steam/games` | auth | Library; `steamId` query unbound |
-| GET | `/api/steam/games/{appId}` | auth | |
-| GET | `/api/steam/games/{appId}/achievements` | auth | |
-| POST | `/api/steam/games/{appId}/sync-achievements` | auth (non-guest) | |
-| POST | `/api/steam/games/sync` | auth (non-guest) | |
-| GET | `/api/steam/sync/status` | auth (non-guest) | |
-| * | `/api/goals…` | auth | Owner-scoped (good pattern) |
+| POST | `/api/register` | anon + rate limit | Creates user + enqueues FirstSync |
+| GET | `/api/steam/players/{steamId}` | auth | Steam ID bound to session |
+| GET | `/api/steam/games…` | auth + rate limit `steam` | Library / recent / achievements; Steam ID bound |
+| POST | `/api/steam/games/{appId}/sync-achievements` | auth | Manual sync + cooldown / daily limits |
+| POST | `/api/steam/games/sync` | auth | Enqueues RabbitMQ job |
+| GET | `/api/steam/sync/status` | auth | Own sync status |
+| * | `/api/goals…` | auth | Owner-scoped |
 | * | `/api/users/stats…` | auth | JWT user |
-| GET/POST/PUT/DELETE | `/api/users` | auth | **Unscoped CRUD** |
-| GET/POST/PUT/DELETE | `/api/users-games` | auth | **Unscoped CRUD** |
-| GET/POST/PUT/DELETE | `/api/users-achievements` | auth | **Unscoped CRUD** |
-| GET/POST/PUT/DELETE | `/api/goal-achievements` | auth | **Unscoped CRUD** |
-| GET/POST/PUT/DELETE | `/api/games` | auth | Catalog CRUD |
-| GET/POST/PUT/DELETE | `/api/achievements` | auth | Catalog CRUD |
+| GET/PUT/DELETE | `/api/users/{id}` | auth | Self or admin; no list-all |
+| POST/DELETE | `/api/users` | admin | Create/delete admin-only |
+| GET | `/api/users-games/{id}` | auth | Self or admin |
+| POST/PUT | `/api/users-games` | admin | Inventable row writes admin-only |
+| GET | `/api/users-achievements/{id}` | auth | Self or admin |
+| POST/PUT | `/api/users-achievements` | admin | Inventable row writes admin-only |
+| * | `/api/goal-achievements` | auth | Admin list; owner checks on mutate |
+| * | `/api/games`, `/api/achievements` | auth | Catalog; mutate typically admin |
 | GET | OpenAPI | Development only | `MapOpenApi()` |
 | * | SPA static + fallback `/index.html` | public | Vue assets |
 
-No public webhooks. No GraphQL. No `/actuator`/`/metrics` HTTP endpoints mapped.
+Domain exceptions map to ProblemDetails via `IExceptionHandler`. No guest JWT. No public webhooks / GraphQL / metrics endpoints.
 
 ### 1.2 Background / messaging — steam-sync
 
 | Queue | Consumer | Trust model |
 |-------|----------|-------------|
-| `steam_sync_jobs` | `SteamSyncConsumer` | Broker trust; payload `UserId` + `SteamId` |
+| `steam_sync_jobs` | `SteamSyncConsumer` | Broker trust; payload `UserId` + `SteamId` validated against DB |
 | `first_sync` | `FirstSyncConsumer` | Same |
 | `games_list_sync` | `GamesListSyncConsumer` | Same |
 | `user_achievements_sync_high/low` | Achievement consumers | Same |
@@ -62,7 +63,7 @@ No public webhooks. No GraphQL. No `/actuator`/`/metrics` HTTP endpoints mapped.
 
 | System | Direction | Credentials |
 |--------|-----------|-------------|
-| Steam OpenID (`steamcommunity.com/openid/login`) | — | **Not used** (pre-fix) |
+| Steam OpenID (`steamcommunity.com/openid/login`) | inbound redirect | Realm / return URL from `PublicOrigin` |
 | Steam Web API (`api.steampowered.com`) | outbound | Publisher Web API key |
 | Steam Store (`store.steampowered.com/api`) | outbound | none |
 | Steam CDNs (client images) | browser | none |
@@ -99,21 +100,22 @@ flowchart TB
 
   Attacker --> Browser
   Attacker -->|"HTTP/HTTPS"| Api
-  Browser -->|"JWT Bearer / forms"| Api
+  Browser -->|"HttpOnly cookie + same-origin fetch"| Api
   Api --> Pg
   Api -->|"sync jobs"| Mq
   Mq --> Worker
   Worker --> Pg
   Api -->|"HTTPS + API key"| SteamApi
   Worker -->|"HTTPS + API key"| SteamApi
-  Api -.->|"planned OpenID"| SteamOid
+  Browser -->|"OpenID redirect"| SteamOid
+  SteamOid -->|"callback"| Api
   Api -->|"email codes"| SendGrid
 ```
 
 **Trust notes**
 
-- Browser is untrusted; anything in JS/`localStorage` is attacker-reachable via XSS.
-- RabbitMQ is a high-privilege channel: consumers write user libraries using payload IDs with no ownership check (pre-fix).
+- Browser is untrusted; auth token is HttpOnly (not readable by JS). XSS can still drive same-origin requests while the cookie is valid (CSRF mitigated by SameSite=Lax + cookie not set cross-site for typical APIs).
+- RabbitMQ remains a high-privilege channel; workers bind `UserId`↔`SteamId` before writing libraries.
 - Steam Web API key is equivalent to quota + access to public-profile endpoints for any SteamID64.
 - Postgres holds password hashes and emails; worker has full schema access.
 
@@ -124,17 +126,17 @@ flowchart TB
 | Asset | Stored where | Retention (as-built) | Who accesses |
 |-------|--------------|----------------------|--------------|
 | Email | `users.Email`, `email_verifications` | Indefinite until account delete | API, DB admins, SendGrid (transient) |
-| Password hash (BCrypt) | `users.Password` | Same | API only (worker maps entity but does not auth) |
+| Password hash (BCrypt) | `users.Password` | Same | API only |
 | SteamID64 | `users.SteamId`, JWT claim, jobs | Same | API, worker, Steam API calls |
-| Role / Status / TokenVersion | DB + JWT | Same | API |
-| Library / playtime / achievements | `users_games`, `users_achievements` | Same | API (owner + IDOR risk), worker |
-| Goals | `goals`, `goal_achievements` | Same | API (owner-scoped for GoalsController) |
-| Sync progress / LastError | `user_sync_status` | Same | API, worker; anon status by SteamId |
-| Avatar / personaName | Not persisted; live from Steam | Ephemeral in API responses | Authenticated callers |
-| IP address | Not stored in app DB | N/A (may appear in reverse-proxy logs) | Ops |
-| JWT access token | Client `localStorage` (`achiev-hub-token`) | Until expiry (~30 min) or logout | Browser JS |
-| Steam Web API key | Server config / env (also committed pre-fix) | Until rotated | API + worker processes |
-| JWT signing key | Server config | Until rotated | API |
+| Role / Status / TokenVersion | DB + JWT | Same | API (`TokenVersion` cached ~45s in memory) |
+| Library / playtime / achievements | `users_games`, `users_achievements` | Same | API (owner/admin), worker |
+| Goals | `goals`, `goal_achievements` | Same | API (owner-scoped), worker refresh |
+| Sync progress / LastError | `user_sync_status` | Same | API, worker |
+| Avatar / personaName | Client cache / live Steam | Ephemeral | Authenticated callers |
+| JWT access token | HttpOnly cookie | Until expiry or logout | Browser cookie jar (not JS) |
+| User profile JSON | `localStorage` (`achiev-hub-user`) | Until logout | Browser JS (non-secret) |
+| Steam Web API key | User secrets / env | Until rotated | API + worker |
+| JWT signing key | User secrets / env | Until rotated | API |
 | SendGrid API key | Config / env | Until rotated | API |
 | DB / RabbitMQ credentials | Config / compose | Until rotated | Hosts |
 
@@ -142,80 +144,65 @@ No CPF/government IDs. No payment data.
 
 ---
 
-## 4. STRIDE (prioritized)
+## 4. STRIDE (prioritized) — current controls
 
 ### Browser / SPA
 
-| Threat | Priority | Notes |
-|--------|----------|-------|
-| XSS → token theft (I) | High | JWT in `localStorage` |
-| CSRF on cookie-less Bearer | Low | State-changing APIs expect `Authorization` header |
-| Open redirect post-login | N/A today | No OpenID return yet |
+| Threat | Priority | Control |
+|--------|----------|---------|
+| XSS → token theft (I) | Medium | JWT in HttpOnly cookie; SPA stores profile only |
+| CSRF | Low–Med | SameSite=Lax cookie; prefer same-origin SPA |
+| Open redirect post-OpenID | Low | Fixed return URL / exchange code flow |
 
 ### API (achiev-hub.Server)
 
-| Threat | Priority | Notes |
-|--------|----------|-------|
-| Spoofed Steam identity via guest / unbound steamId (S) | High | Guest JWT; Steam proxy query param |
-| IDOR horizontal privilege (E) | Critical | Unscoped user/library CRUDs |
-| Missing admin enforcement (E) | Medium | Seeded `admin` never checked |
-| Credential stuffing / brute force (S) | Medium | No rate limit on `/api/login` |
-| Steam API key abuse / quota DoS (D) | High | Authenticated caller drives arbitrary SteamId |
-| Mass assignment of Role | Low | Role not on CreateUserRequest; still deletable via IDOR |
-| Information disclosure (I) | Medium | Anon register status; UserDto emails on list-all |
-| Tampering sync jobs if MQ exposed (T) | High | Trusts broker |
+| Threat | Priority | Control |
+|--------|----------|---------|
+| Spoofed Steam identity (S) | Mitigated | Steam ID bound to JWT; OpenID-validated steam_id |
+| IDOR on inventable rows (E) | Mitigated | GET self/admin; Create/Update admin-only for users-games/achievements |
+| Missing admin enforcement (E) | Mitigated | `[Authorize(Roles = "admin")]` / `ForbidUnless*` |
+| Credential stuffing (S) | Mitigated | Rate limit policy `auth` |
+| Steam API key abuse (D) | Reduced | Bound steamId + rate limit `steam` + sync cooldowns |
+| Information disclosure (I) | Reduced | ProblemDetails / generic 503; no list-all users; anti-enumeration on register |
+| Tampering sync jobs if MQ exposed (T) | High if exposed | Keep broker private; worker validates UserId↔SteamId |
 
-### PostgreSQL
+### PostgreSQL / RabbitMQ / worker
 
-| Threat | Priority | Notes |
-|--------|----------|-------|
-| Weak defaults / SSL off in local config (I) | Medium (dev) | `SSL Mode=Disable`, `postgres/postgres` |
-| Backup exposure | Suspected | Ops-dependent; not in repo |
-
-### RabbitMQ
-
-| Threat | Priority | Notes |
-|--------|----------|-------|
-| Unauthenticated guest defaults (S/T) | Medium | Dangerous if broker internet-facing |
-| Spoofed jobs attach wrong Steam library (T) | High | No UserId↔SteamId bind in worker |
-
-### steam-sync Worker
-
-| Threat | Priority | Notes |
-|--------|----------|-------|
-| Uses committed API key (I) | Critical | Same key as API |
-| Writes PII tables with job trust (T/E) | High | |
-| Rate-limit storms → Steam deny list (D) | Medium | Partial concurrency throttle only |
+| Threat | Priority | Control |
+|--------|----------|---------|
+| Weak local defaults | Medium (dev) | Compose requires env; production secrets via env / user-secrets |
+| Spoofed jobs | Reduced | DB bind check in worker |
+| Rate-limit storms | Medium | Worker concurrency throttle + hub cooldowns |
+| Secrets in repo | Mitigated | Keys via user-secrets / `.env` (gitignored); rotate Steam + JWT after exposure |
 
 ### Steam / SendGrid
 
 | Threat | Priority | Notes |
 |--------|----------|-------|
-| Phishing if app asked Steam password | N/A | App uses local password, not Steam password |
-| Email enumeration via verification | Low–Med | Timing/messages may differ |
+| Phishing for Steam password | N/A | OpenID or local password only |
+| Email enumeration | Low | Generic success paths on verification send |
 
 ---
 
 ## 5. Secrets map
 
-| Secret | Intended location | Found at audit | Masked evidence |
-|--------|-------------------|----------------|-----------------|
-| Steam Web API key | User secrets / env `STEAM_API_KEY` / `SteamApi__ApiKey` | **Committed** in `achiev-hub.Server/appsettings.json`, `appsettings.Development.json`, `steam-sync/.../appsettings.json` | `5CFB****83B5` |
-| JWT signing key | User secrets / env | Committed placeholder in hub appsettings | `AchievHubDevSecretKey_****` |
-| Postgres password | Env / compose | Defaults in appsettings + compose | `postgres` |
-| RabbitMQ | Env / compose | `guest`/`guest` in appsettings | `guest` |
-| SendGrid | Env | Empty string in appsettings | `(empty)` |
-| Seed passwords | Dev only | Hardcoded `` in `DbSeeder` | `achiev****` |
+| Secret | Intended location | Notes |
+|--------|-------------------|-------|
+| Steam Web API key | User secrets / env `STEAM_API_KEY` / `SteamApi__ApiKey` | Never commit live keys; rotate if leaked |
+| JWT signing key | User secrets / env `Jwt__Key` | 32+ random bytes; rotate invalidates sessions |
+| Postgres password | Env / compose | No production defaults in tracked config |
+| RabbitMQ | Env / compose | Keep management UI off public internet |
+| SendGrid | Env | Optional when email verification disabled |
+| Seed passwords | Dev only | `DbSeeder` Development-only |
 
-**Frontend env:** no `VITE_*` / `NEXT_PUBLIC_*` secrets.  
-**CI:** no GitHub Actions workflows found.  
-**`.gitignore`:** ignores `.env`, `appsettings.*.local.json`, `secrets.json` — does **not** ignore base `appsettings.json`.  
-**Docker:** `docker-compose.yml` injects `STEAM_API_KEY` / `Jwt__Key` from env (good pattern) but tracked JSON still holds literals.
+**Frontend env:** no `VITE_*` secrets.  
+**`.gitignore`:** ignores `.env`, `appsettings.*.local.json`, secrets.  
+**Docker:** `docker-compose.yml` injects secrets from env; `docker-compose.dev.yml` overlays Development settings.
 
 ---
 
 ## 6. Assumptions and out-of-scope
 
-- Production deployment topology (TLS termination, private RabbitMQ/Postgres networks) is not fully specified; threat model assumes any misconfiguration that exposes MQ/DB to the internet is catastrophic.
+- Production deployment topology (TLS termination, private RabbitMQ/Postgres networks) is assumed correct; internet-exposed MQ/DB remains catastrophic.
 - Legal retention periods (LGPD) require product owner input.
-- Steam OpenID will be added as a hybrid login (decision locked for remediation phase).
+- Short-TTL `TokenVersion` cache (~45s) can delay revocation slightly after logout; acceptable tradeoff vs per-request DB hit.
