@@ -1,4 +1,4 @@
-namespace achiev_hub.Server.Application.Stats;
+namespace achiev_hub.Server.Application.Common;
 
 /// <summary>
 /// Shared completion-percentage band keys, labels, and range matching.

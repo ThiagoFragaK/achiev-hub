@@ -1,6 +1,6 @@
-namespace achiev_hub.Server.Infrastructure.Auth;
+namespace achiev_hub.Server.Application.Auth.Interfaces;
 
-public interface IAuthOneTimeTokenStore
+public interface IAuthOneTimeTokenRepository
 {
     /// <summary>Inserts a token. Returns false if a row with the same purpose+key already exists.</summary>
     Task<bool> TryInsertAsync(

@@ -39,6 +39,11 @@ public interface ISteamSyncService
         int appId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Binds SteamId from the account and enqueues a full library sync job.</summary>
+    Task<Guid> EnqueueLibrarySyncAsync(
+        int userId,
+        CancellationToken cancellationToken = default);
+
     Task SyncAchievementsForUserAsync(
         int userId,
         string steamId,

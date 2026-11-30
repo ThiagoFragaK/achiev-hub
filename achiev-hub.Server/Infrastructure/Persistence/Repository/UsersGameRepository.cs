@@ -1,5 +1,4 @@
 using achiev_hub.Server.Application.Common;
-using achiev_hub.Server.Application.Stats;
 using achiev_hub.Server.Application.Users.Interfaces;
 using achiev_hub.Server.Domain.Entities;
 using Microsoft.EntityFrameworkCore;

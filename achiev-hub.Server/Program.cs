@@ -66,13 +66,13 @@ builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddHttpClient<ISteamApiClient, SteamApiClient>();
 builder.Services.AddHttpClient("SteamOpenId");
-builder.Services.AddScoped<IAuthOneTimeTokenStore, AuthOneTimeTokenStore>();
-builder.Services.AddScoped<SteamOpenIdValidator>(sp =>
+builder.Services.AddScoped<IAuthOneTimeTokenRepository, AuthOneTimeTokenRepository>();
+builder.Services.AddScoped<ISteamOpenIdValidator>(sp =>
 {
     var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("SteamOpenId");
     return new SteamOpenIdValidator(
         httpClient,
-        sp.GetRequiredService<IAuthOneTimeTokenStore>(),
+        sp.GetRequiredService<IAuthOneTimeTokenRepository>(),
         sp.GetRequiredService<IOptions<SteamOpenIdOptions>>());
 });
 builder.Services.AddSingleton<IRabbitMqConnectionFactory, RabbitMqConnectionFactory>();
@@ -162,15 +162,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 var cacheKey = $"token_version:{userId}";
                 if (!cache.TryGetValue(cacheKey, out int cachedVersion))
                 {
-                    var users = context.HttpContext.RequestServices.GetRequiredService<IRepository<User>>();
-                    var user = await users.FirstOrDefaultAsync(u => u.Id == userId, trackChanges: false);
-                    if (user is null)
+                    var auth = context.HttpContext.RequestServices.GetRequiredService<IAuthenticationService>();
+                    var version = await auth.GetTokenVersionAsync(userId);
+                    if (version is null)
                     {
                         context.Fail("Token has been revoked.");
                         return;
                     }
 
-                    cachedVersion = user.TokenVersion;
+                    cachedVersion = version.Value;
                     cache.Set(
                         cacheKey,
                         cachedVersion,

@@ -1,8 +1,6 @@
 using System.Security.Claims;
-using System.Text.Json;
 using achiev_hub.Server.Application.Auth;
 using achiev_hub.Server.Application.Auth.Interfaces;
-using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Infrastructure.Auth;
 using achiev_hub.Server.Infrastructure.Options;
 using Microsoft.AspNetCore.Authorization;
@@ -17,25 +15,19 @@ namespace achiev_hub.Server.Api.Controllers;
 [EnableRateLimiting("auth")]
 public class SteamOpenIdController : ControllerBase
 {
-    private static readonly TimeSpan LinkLifetime = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan ExchangeLifetime = TimeSpan.FromMinutes(2);
-
-    private readonly SteamOpenIdValidator _openId;
+    private readonly ISteamOpenIdValidator _openId;
     private readonly IAuthenticationService _auth;
-    private readonly IAuthOneTimeTokenStore _tokens;
     private readonly SteamOpenIdOptions _options;
     private readonly JwtSettings _jwtSettings;
 
     public SteamOpenIdController(
-        SteamOpenIdValidator openId,
+        ISteamOpenIdValidator openId,
         IAuthenticationService auth,
-        IAuthOneTimeTokenStore tokens,
         IOptions<SteamOpenIdOptions> options,
         IOptions<JwtSettings> jwtSettings)
     {
         _openId = openId;
         _auth = auth;
-        _tokens = tokens;
         _options = options.Value;
         _jwtSettings = jwtSettings.Value;
     }
@@ -58,14 +50,11 @@ public class SteamOpenIdController : ControllerBase
                 return Unauthorized();
             }
 
-            var linked = await _tokens.TryInsertAsync(
-                AuthOneTimeTokenPurposes.Link,
-                state,
-                id.ToString(),
-                DateTimeOffset.UtcNow.Add(LinkLifetime),
-                cancellationToken);
-
-            if (!linked)
+            try
+            {
+                await _auth.BeginSteamLinkAsync(id, state, cancellationToken);
+            }
+            catch (InvalidOperationException)
             {
                 return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Unable to start Steam link." });
             }
@@ -101,19 +90,10 @@ public class SteamOpenIdController : ControllerBase
             return Redirect($"{_options.FrontendErrorPath}?steam_error={Uri.EscapeDataString(validation.Error ?? "openid_failed")}");
         }
 
-        object authResult;
-        var (linkOk, linkPayload) = string.IsNullOrWhiteSpace(stateCookie)
-            ? (false, (string?)null)
-            : await _tokens.TryConsumeAsync(AuthOneTimeTokenPurposes.Link, stateCookie, cancellationToken);
-
-        if (linkOk && int.TryParse(linkPayload, out var linkUserId))
-        {
-            authResult = await _auth.LinkVerifiedSteamIdAsync(linkUserId, validation.SteamId!, cancellationToken);
-        }
-        else
-        {
-            authResult = await _auth.LoginWithVerifiedSteamIdAsync(validation.SteamId!, cancellationToken);
-        }
+        var authResult = await _auth.CompleteSteamOpenIdAsync(
+            validation.SteamId!,
+            stateCookie,
+            cancellationToken);
 
         if (AuthResult.IsError(authResult, out var error))
         {
@@ -123,25 +103,8 @@ public class SteamOpenIdController : ControllerBase
             return Redirect($"{_options.FrontendErrorPath}?{q}");
         }
 
-        var login = (LoginResponseDto)authResult;
-        var code = Convert.ToBase64String(Guid.NewGuid().ToByteArray())
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
-
-        var exchanged = await _tokens.TryInsertAsync(
-            AuthOneTimeTokenPurposes.Exchange,
-            code,
-            JsonSerializer.Serialize(login),
-            DateTimeOffset.UtcNow.Add(ExchangeLifetime),
-            cancellationToken);
-
-        if (!exchanged)
-        {
-            return Redirect($"{_options.FrontendErrorPath}?steam_error={Uri.EscapeDataString("Unable to complete Steam login.")}");
-        }
-
-        return Redirect($"/login?steam_code={Uri.EscapeDataString(code)}");
+        var complete = (SteamOpenIdCompleteDto)authResult;
+        return Redirect($"/login?steam_code={Uri.EscapeDataString(complete.ExchangeCode)}");
     }
 
     [AllowAnonymous]
@@ -155,22 +118,13 @@ public class SteamOpenIdController : ControllerBase
             return BadRequest(new { message = "code is required" });
         }
 
-        var (ok, json) = await _tokens.TryConsumeAsync(
-            AuthOneTimeTokenPurposes.Exchange,
-            request.Code.Trim(),
-            cancellationToken);
-
-        if (!ok || string.IsNullOrEmpty(json))
+        var result = await _auth.ExchangeSteamCodeAsync(request.Code, cancellationToken);
+        if (AuthResult.IsError(result, out var error))
         {
-            return Unauthorized(new { message = "Invalid or expired Steam login code." });
+            return StatusCode(error.HttpStatus, new { message = error.Message });
         }
 
-        var login = JsonSerializer.Deserialize<LoginResponseDto>(json);
-        if (login is null || string.IsNullOrWhiteSpace(login.AccessToken))
-        {
-            return Unauthorized(new { message = "Invalid or expired Steam login code." });
-        }
-
+        var login = (LoginResponseDto)result;
         AuthCookie.Append(Response, Request, login.AccessToken, _jwtSettings.ExpiryMinutes);
         return Ok(new
         {

@@ -85,6 +85,30 @@ public class SteamSyncService : ISteamSyncService
 
         await EnforceManualSyncRateLimitsAsync(userId, cancellationToken);
         await RecordManualSyncAsync(userId, cancellationToken);
+
+        // Force the worker past IsAlreadySynced — otherwise a prior empty/failed sync
+        // (AchievementsSyncedAt set or AchievementSyncUnavailable) silently no-ops.
+        var game = await _games.GetTrackedBySteamIdAsync(appId.ToString(), cancellationToken);
+        if (game is null)
+        {
+            throw new NotFoundException($"Game {appId} was not found in the library catalog.");
+        }
+
+        var usersGame = await _usersGames.GetTrackedByUserAndGameAsync(userId, game.Id, cancellationToken)
+            ?? throw new NotFoundException($"Game {appId} is not in your library.");
+
+        _logger.LogWarning(
+            "Manual achievement sync requested for user {UserId} app {AppId}: HasCommunityVisibleStats={HasStats}, AchievementsSyncedAt={SyncedAt}, NeedsRefresh={NeedsRefresh}, SyncUnavailable={Unavailable}, CatalogHint=check achievements after worker runs",
+            userId,
+            appId,
+            game.HasCommunityVisibleStats,
+            usersGame.AchievementsSyncedAt,
+            usersGame.NeedsAchievementRefresh,
+            usersGame.AchievementSyncUnavailable);
+
+        usersGame.NeedsAchievementRefresh = true;
+        usersGame.AchievementSyncUnavailable = false;
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var jobId = await _steamSyncClient.PublishUserAchievementsSyncAsync(
@@ -99,6 +123,31 @@ public class SteamSyncService : ISteamSyncService
             jobId,
             userId,
             appId);
+
+        return jobId;
+    }
+
+    public async Task<Guid> EnqueueLibrarySyncAsync(
+        int userId,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _users.GetTrackedByIdAsync(userId, cancellationToken)
+            ?? throw new NotFoundException($"User {userId} was not found.");
+
+        if (string.IsNullOrWhiteSpace(user.SteamId))
+        {
+            throw new BadRequestException("Steam ID is not linked to this account.");
+        }
+
+        var jobId = await _steamSyncClient.PublishSyncLibraryAsync(
+            userId,
+            user.SteamId.Trim(),
+            cancellationToken);
+
+        _logger.LogInformation(
+            "Enqueued library sync job {JobId} for user {UserId}",
+            jobId,
+            userId);
 
         return jobId;
     }

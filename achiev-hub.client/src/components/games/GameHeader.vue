@@ -45,7 +45,7 @@
                         type="button"
                         class="btn btn-outline-secondary btn-sm"
                         aria-label="Sync game data"
-                        :disabled="isLoading"
+                        :disabled="isLoading || syncing"
                         @click="reload"
                     >
                         <LucideIcon icon="RefreshCw" :size="18" />
@@ -119,6 +119,10 @@ export default {
         gameId: {
             type: String,
             required: true
+        },
+        syncing: {
+            type: Boolean,
+            default: false
         }
     },
     emits: ['reload', 'completion-change'],
@@ -150,9 +154,14 @@ export default {
         emitCompletion() {
             this.$emit('completion-change', this.isCompleted);
         },
-        async reload() {
-            this.$emit('reload');
-            await this.getProgress();
+        reload() {
+            if (this.syncing || this.isLoading) {
+                return
+            }
+            this.$emit('reload')
+        },
+        async refresh() {
+            await this.getGameDetails()
         },
         async getGameDetails() {
             if (!this.gameId) {

@@ -48,12 +48,12 @@ namespace achiev_hub.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(5,2)");
 
                     b.Property<string>("ImageUrlLock")
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
+                        .HasMaxLength(90)
+                        .HasColumnType("character varying(90)");
 
                     b.Property<string>("ImageUrlUnlock")
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
+                        .HasMaxLength(90)
+                        .HasColumnType("character varying(90)");
 
                     b.Property<string>("Name")
                         .IsRequired()

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using achiev_hub.Server.Application.Auth.Interfaces;
 using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Infrastructure.Options;
 using Microsoft.AspNetCore.WebUtilities;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace achiev_hub.Server.Infrastructure.Auth;
 
-public sealed class SteamOpenIdValidator
+public sealed class SteamOpenIdValidator : ISteamOpenIdValidator
 {
     public const string StateCookieName = "achiev_hub_oid_state";
     private const string CallbackPath = "/api/auth/steam/callback";
@@ -15,12 +16,12 @@ public sealed class SteamOpenIdValidator
     private static readonly TimeSpan NonceLifetime = TimeSpan.FromHours(24);
 
     private readonly HttpClient _httpClient;
-    private readonly IAuthOneTimeTokenStore _tokens;
+    private readonly IAuthOneTimeTokenRepository _tokens;
     private readonly SteamOpenIdOptions _options;
 
     public SteamOpenIdValidator(
         HttpClient httpClient,
-        IAuthOneTimeTokenStore tokens,
+        IAuthOneTimeTokenRepository tokens,
         IOptions<SteamOpenIdOptions> options)
     {
         _httpClient = httpClient;
@@ -212,10 +213,4 @@ public sealed class SteamOpenIdValidator
         return body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Any(line => string.Equals(line, "is_valid:true", StringComparison.OrdinalIgnoreCase));
     }
-}
-
-public sealed record SteamOpenIdResult(bool Success, string? SteamId, string? Error)
-{
-    public static SteamOpenIdResult Ok(string steamId) => new(true, steamId, null);
-    public static SteamOpenIdResult Fail(string error) => new(false, null, error);
 }

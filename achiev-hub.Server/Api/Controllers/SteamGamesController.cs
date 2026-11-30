@@ -19,16 +19,13 @@ public class SteamGamesController : ApiControllerBase
 {
     private readonly IGamesService _gamesService;
     private readonly ISteamSyncService _steamSyncService;
-    private readonly ISteamSyncClient _steamSyncClient;
 
     public SteamGamesController(
         IGamesService gamesService,
-        ISteamSyncService steamSyncService,
-        ISteamSyncClient steamSyncClient)
+        ISteamSyncService steamSyncService)
     {
         _gamesService = gamesService;
         _steamSyncService = steamSyncService;
-        _steamSyncClient = steamSyncClient;
     }
 
     [HttpGet("recent")]
@@ -189,15 +186,9 @@ public class SteamGamesController : ApiControllerBase
             return Unauthorized(new { message = "Invalid token" });
         }
 
-        var steamId = User.FindFirstValue("steam_id");
-        if (string.IsNullOrWhiteSpace(steamId))
-        {
-            return BadRequest(new { message = "Steam ID is missing from the token." });
-        }
-
         try
         {
-            var jobId = await _steamSyncClient.PublishSyncLibraryAsync(userId, steamId, cancellationToken);
+            var jobId = await _steamSyncService.EnqueueLibrarySyncAsync(userId, cancellationToken);
             return Accepted(new
             {
                 enqueued = true,
@@ -205,11 +196,9 @@ public class SteamGamesController : ApiControllerBase
                 message = "Library sync queued."
             });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return StatusCode(
-                StatusCodes.Status503ServiceUnavailable,
-                new { message = "Sync service is temporarily unavailable." });
+            return HandleException(ex);
         }
     }
 }

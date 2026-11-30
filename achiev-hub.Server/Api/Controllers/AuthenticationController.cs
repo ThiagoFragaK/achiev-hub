@@ -1,8 +1,6 @@
 using System.Security.Claims;
 using achiev_hub.Server.Application.Auth;
 using achiev_hub.Server.Application.Auth.Interfaces;
-using achiev_hub.Server.Application.Common.Interfaces;
-using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Infrastructure.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,16 +15,13 @@ namespace achiev_hub.Server.Api.Controllers;
 public class AuthenticationController : ControllerBase
 {
     private readonly IAuthenticationService _authenticationService;
-    private readonly IRepository<User> _users;
     private readonly JwtSettings _jwtSettings;
 
     public AuthenticationController(
         IAuthenticationService AuthenticationService,
-        IRepository<User> users,
         IOptions<JwtSettings> jwtSettings)
     {
         _authenticationService = AuthenticationService;
-        _users = users;
         _jwtSettings = jwtSettings.Value;
     }
 
@@ -58,7 +53,7 @@ public class AuthenticationController : ControllerBase
             return Unauthorized(new { message = "Invalid token" });
         }
 
-        var user = await _users.FirstOrDefaultAsync(u => u.Id == userId, trackChanges: false, cancellationToken);
+        var user = await _authenticationService.GetCurrentUserAsync(userId, cancellationToken);
         if (user is null)
         {
             return Unauthorized(new { message = "User not found" });
@@ -67,17 +62,7 @@ public class AuthenticationController : ControllerBase
         return Ok(new
         {
             success = true,
-            data = new
-            {
-                user = new AuthUserDto
-                {
-                    Id = user.Id,
-                    Email = user.Email,
-                    SteamId = user.SteamId,
-                    Role = user.Role,
-                    ShowGoals = user.ShowGoals
-                }
-            }
+            data = new { user }
         });
     }
 

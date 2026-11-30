@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using achiev_hub.Server.Application.Auth.Interfaces;
 using achiev_hub.Server.Infrastructure.Auth;
 using achiev_hub.Server.Infrastructure.Options;
 using Microsoft.AspNetCore.Http;
@@ -10,10 +11,10 @@ public class SteamOpenIdValidatorTests
 {
     private static SteamOpenIdValidator Create(
         HttpMessageHandler handler,
-        out InMemoryAuthOneTimeTokenStore tokens,
+        out InMemoryAuthOneTimeTokenRepository tokens,
         SteamOpenIdOptions? options = null)
     {
-        tokens = new InMemoryAuthOneTimeTokenStore();
+        tokens = new InMemoryAuthOneTimeTokenRepository();
         var opts = MsOptions.Create(options ?? new SteamOpenIdOptions
         {
             ReturnTo = "https://app.example/api/auth/steam/callback",
@@ -198,7 +199,7 @@ public class SteamOpenIdValidatorTests
             Task.FromResult(_responder(request));
     }
 
-    internal sealed class InMemoryAuthOneTimeTokenStore : IAuthOneTimeTokenStore
+    internal sealed class InMemoryAuthOneTimeTokenRepository : IAuthOneTimeTokenRepository
     {
         private readonly ConcurrentDictionary<string, (string? Payload, DateTimeOffset ExpiresAt, DateTimeOffset? ConsumedAt)> _store = new();
 

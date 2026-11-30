@@ -1,16 +1,16 @@
 using System.Data;
+using achiev_hub.Server.Application.Auth.Interfaces;
 using achiev_hub.Server.Domain.Entities;
-using achiev_hub.Server.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
-namespace achiev_hub.Server.Infrastructure.Auth;
+namespace achiev_hub.Server.Infrastructure.Persistence.Repository;
 
-public sealed class AuthOneTimeTokenStore : IAuthOneTimeTokenStore
+public sealed class AuthOneTimeTokenRepository : IAuthOneTimeTokenRepository
 {
     private readonly ApplicationDbContext _db;
 
-    public AuthOneTimeTokenStore(ApplicationDbContext db)
+    public AuthOneTimeTokenRepository(ApplicationDbContext db)
     {
         _db = db;
     }

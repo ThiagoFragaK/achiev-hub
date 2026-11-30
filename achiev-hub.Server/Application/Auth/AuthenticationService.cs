@@ -1,3 +1,4 @@
+using System.Text.Json;
 using achiev_hub.Server.Application.Auth.Interfaces;
 using achiev_hub.Server.Application.Common;
 using achiev_hub.Server.Application.Common.Interfaces;
@@ -9,18 +10,24 @@ namespace achiev_hub.Server.Application.Auth;
 
 public class AuthenticationService : IAuthenticationService
 {
+    private static readonly TimeSpan LinkLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ExchangeLifetime = TimeSpan.FromMinutes(2);
+
     private readonly IRepository<User> _users;
+    private readonly IAuthOneTimeTokenRepository _tokens;
     private readonly IJwtTokenService _jwtTokenService;
     private readonly ISteamSyncClient _steamSyncClient;
     private readonly ILogger<AuthenticationService> _logger;
 
     public AuthenticationService(
         IRepository<User> users,
+        IAuthOneTimeTokenRepository tokens,
         IJwtTokenService jwtTokenService,
         ISteamSyncClient steamSyncClient,
         ILogger<AuthenticationService> logger)
     {
         _users = users;
+        _tokens = tokens;
         _jwtTokenService = jwtTokenService;
         _steamSyncClient = steamSyncClient;
         _logger = logger;
@@ -149,6 +156,115 @@ public class AuthenticationService : IAuthenticationService
             user.TokenVersion++;
             await _users.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    public async Task<AuthUserDto?> GetCurrentUserAsync(int userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FirstOrDefaultAsync(u => u.Id == userId, trackChanges: false, cancellationToken);
+        if (user is null)
+        {
+            return null;
+        }
+
+        return new AuthUserDto
+        {
+            Id = user.Id,
+            Email = user.Email,
+            SteamId = user.SteamId,
+            Role = user.Role,
+            ShowGoals = user.ShowGoals
+        };
+    }
+
+    public async Task<int?> GetTokenVersionAsync(int userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _users.FirstOrDefaultAsync(u => u.Id == userId, trackChanges: false, cancellationToken);
+        return user?.TokenVersion;
+    }
+
+    public async Task BeginSteamLinkAsync(int userId, string state, CancellationToken cancellationToken = default)
+    {
+        var linked = await _tokens.TryInsertAsync(
+            AuthOneTimeTokenPurposes.Link,
+            state,
+            userId.ToString(),
+            DateTimeOffset.UtcNow.Add(LinkLifetime),
+            cancellationToken);
+
+        if (!linked)
+        {
+            throw new InvalidOperationException("Unable to start Steam link.");
+        }
+    }
+
+    public async Task<object> CompleteSteamOpenIdAsync(
+        string steamId,
+        string? linkStateCookie,
+        CancellationToken cancellationToken = default)
+    {
+        object authResult;
+        var (linkOk, linkPayload) = string.IsNullOrWhiteSpace(linkStateCookie)
+            ? (false, (string?)null)
+            : await _tokens.TryConsumeAsync(AuthOneTimeTokenPurposes.Link, linkStateCookie, cancellationToken);
+
+        if (linkOk && int.TryParse(linkPayload, out var linkUserId))
+        {
+            authResult = await LinkVerifiedSteamIdAsync(linkUserId, steamId, cancellationToken);
+        }
+        else
+        {
+            authResult = await LoginWithVerifiedSteamIdAsync(steamId, cancellationToken);
+        }
+
+        if (AuthResult.IsError(authResult, out _))
+        {
+            return authResult;
+        }
+
+        var login = (LoginResponseDto)authResult;
+        var code = Convert.ToBase64String(Guid.NewGuid().ToByteArray())
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+        var exchanged = await _tokens.TryInsertAsync(
+            AuthOneTimeTokenPurposes.Exchange,
+            code,
+            JsonSerializer.Serialize(login),
+            DateTimeOffset.UtcNow.Add(ExchangeLifetime),
+            cancellationToken);
+
+        if (!exchanged)
+        {
+            return AuthResult.Fail("Unable to complete Steam login.", 500);
+        }
+
+        return new SteamOpenIdCompleteDto
+        {
+            Login = login,
+            ExchangeCode = code
+        };
+    }
+
+    public async Task<object> ExchangeSteamCodeAsync(string code, CancellationToken cancellationToken = default)
+    {
+        var (ok, json) = await _tokens.TryConsumeAsync(
+            AuthOneTimeTokenPurposes.Exchange,
+            code.Trim(),
+            cancellationToken);
+
+        if (!ok || string.IsNullOrEmpty(json))
+        {
+            return AuthResult.Fail("Invalid or expired Steam login code.", 401);
+        }
+
+        var login = JsonSerializer.Deserialize<LoginResponseDto>(json);
+        if (login is null || string.IsNullOrWhiteSpace(login.AccessToken))
+        {
+            return AuthResult.Fail("Invalid or expired Steam login code.", 401);
+        }
+
+        return login;
     }
 
     private LoginResponseDto ToLoginResponse(User user) => new()
