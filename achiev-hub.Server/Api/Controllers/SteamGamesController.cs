@@ -19,16 +19,13 @@ public class SteamGamesController : ApiControllerBase
 {
     private readonly IGamesService _gamesService;
     private readonly ISteamSyncService _steamSyncService;
-    private readonly ISteamSyncClient _steamSyncClient;
 
     public SteamGamesController(
         IGamesService gamesService,
-        ISteamSyncService steamSyncService,
-        ISteamSyncClient steamSyncClient)
+        ISteamSyncService steamSyncService)
     {
         _gamesService = gamesService;
         _steamSyncService = steamSyncService;
-        _steamSyncClient = steamSyncClient;
     }
 
     [HttpGet("recent")]
@@ -158,33 +155,26 @@ public class SteamGamesController : ApiControllerBase
             return Unauthorized(new { message = "Invalid token" });
         }
 
-        var steamId = User.FindFirstValue("steam_id");
-        if (string.IsNullOrWhiteSpace(steamId))
-        {
-            return BadRequest(new { message = "Steam ID is missing from the token." });
-        }
-
         try
         {
-            await _steamSyncService.SyncGameAchievementsAsync(
+            var jobId = await _steamSyncService.EnqueueManualGameAchievementSyncAsync(
                 userId,
-                steamId,
                 appId,
-                isManualRefresh: true,
                 cancellationToken);
-            return Ok(new { success = true, message = "Achievements synced." });
+            return Accepted(new
+            {
+                enqueued = true,
+                jobId,
+                message = "Achievement sync queued."
+            });
         }
         catch (SteamSyncCooldownException ex)
         {
-            return StatusCode(StatusCodes.Status429TooManyRequests, new
-            {
-                message = ex.Message,
-                retryAfterSeconds = ex.RetryAfterSeconds
-            });
+            return HandleException(ex);
         }
         catch (Exception ex)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = ex.Message });
+            return HandleException(ex is SteamApiException ? ex : ex);
         }
     }
 
@@ -196,15 +186,9 @@ public class SteamGamesController : ApiControllerBase
             return Unauthorized(new { message = "Invalid token" });
         }
 
-        var steamId = User.FindFirstValue("steam_id");
-        if (string.IsNullOrWhiteSpace(steamId))
-        {
-            return BadRequest(new { message = "Steam ID is missing from the token." });
-        }
-
         try
         {
-            var jobId = await _steamSyncClient.PublishSyncLibraryAsync(userId, steamId, cancellationToken);
+            var jobId = await _steamSyncService.EnqueueLibrarySyncAsync(userId, cancellationToken);
             return Accepted(new
             {
                 enqueued = true,
@@ -214,7 +198,7 @@ public class SteamGamesController : ApiControllerBase
         }
         catch (Exception ex)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = ex.Message });
+            return HandleException(ex);
         }
     }
 }

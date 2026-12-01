@@ -13,7 +13,9 @@ function readStoredUser() {
 }
 
 const state = reactive({
-    user: readStoredUser()
+    user: readStoredUser(),
+    /** True after bootstrapSession() finishes (success or cleared). */
+    ready: false
 })
 
 export function useSession() {
@@ -55,4 +57,43 @@ export function clearSession() {
     localStorage.removeItem(USER_KEY)
     localStorage.removeItem('achiev-hub-token')
     localStorage.removeItem('achiev-hub-session')
+}
+
+/**
+ * Cookie is source of truth: hydrate (or clear) local user from GET /api/me.
+ * Call once before mounting the app / enabling router guards.
+ */
+export async function bootstrapSession() {
+    try {
+        const response = await fetch('/api/me', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' }
+        })
+
+        if (response.status === 401 || response.status === 403) {
+            clearSession()
+            return null
+        }
+
+        if (!response.ok) {
+            // Keep cached user on transient server errors; cookie may still be valid.
+            return getUser()
+        }
+
+        const body = await response.json()
+        const user = body?.data?.user ?? body?.user
+        if (user) {
+            setSession({ user })
+            return user
+        }
+
+        clearSession()
+        return null
+    } catch {
+        // Network failure — keep any cached user for offline-ish UX.
+        return getUser()
+    } finally {
+        state.ready = true
+    }
 }

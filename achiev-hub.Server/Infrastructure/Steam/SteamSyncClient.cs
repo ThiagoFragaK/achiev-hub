@@ -60,6 +60,36 @@ public sealed class SteamSyncClient : ISteamSyncClient, IAsyncDisposable
         return job.JobId;
     }
 
+    public async Task<Guid> PublishUserAchievementsSyncAsync(
+        int userId,
+        string steamId,
+        int appId,
+        string priority = "high",
+        CancellationToken cancellationToken = default)
+    {
+        var job = new UserAchievementsSyncJob
+        {
+            UserId = userId,
+            SteamId = steamId,
+            AppId = appId,
+            Priority = string.IsNullOrWhiteSpace(priority) ? SyncJobPriorities.High : priority
+        };
+
+        var queue = SyncJobPriorities.IsHigh(job.Priority)
+            ? SteamSyncQueueNames.UserAchievementsSyncHigh
+            : SteamSyncQueueNames.UserAchievementsSyncLow;
+
+        await PublishAsync(queue, job, cancellationToken, () =>
+            _logger.LogInformation(
+                "Published UserAchievementsSync job {JobId} user {UserId} app {AppId} queue {Queue}",
+                job.JobId,
+                userId,
+                appId,
+                queue));
+
+        return job.JobId;
+    }
+
     private async Task PublishAsync<T>(
         string routingKey,
         T job,
@@ -103,7 +133,6 @@ public sealed class SteamSyncClient : ISteamSyncClient, IAsyncDisposable
         _connection?.Dispose();
         _channel?.Dispose();
 
-        // Topology is declared once at startup by RabbitMqTopologyInitializer.
         _connection = await _connectionFactory.CreateConnectionAsync(cancellationToken);
         _channel = await _connection.CreateChannelAsync(cancellationToken: cancellationToken);
         return _channel;

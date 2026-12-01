@@ -1,8 +1,8 @@
+using System.Collections.Concurrent;
+using achiev_hub.Server.Application.Auth.Interfaces;
 using achiev_hub.Server.Infrastructure.Auth;
 using achiev_hub.Server.Infrastructure.Options;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Options;
 using MsOptions = Microsoft.Extensions.Options.Options;
 
 namespace achiev_hub.Server.Tests.Security;
@@ -11,10 +11,10 @@ public class SteamOpenIdValidatorTests
 {
     private static SteamOpenIdValidator Create(
         HttpMessageHandler handler,
-        out IMemoryCache cache,
+        out InMemoryAuthOneTimeTokenRepository tokens,
         SteamOpenIdOptions? options = null)
     {
-        cache = new MemoryCache(new MemoryCacheOptions());
+        tokens = new InMemoryAuthOneTimeTokenRepository();
         var opts = MsOptions.Create(options ?? new SteamOpenIdOptions
         {
             ReturnTo = "https://app.example/api/auth/steam/callback",
@@ -22,7 +22,7 @@ public class SteamOpenIdValidatorTests
             OpEndpoint = "https://steamcommunity.com/openid/login",
             ClaimedIdPrefix = "https://steamcommunity.com/openid/id/"
         });
-        return new SteamOpenIdValidator(new HttpClient(handler), cache, opts);
+        return new SteamOpenIdValidator(new HttpClient(handler), tokens, opts);
     }
 
     private static HttpRequest FakeRequest(string host = "app.example", string scheme = "https")
@@ -33,10 +33,12 @@ public class SteamOpenIdValidatorTests
         return context.Request;
     }
 
-    private static (string State, string ReturnTo) BeginLogin(SteamOpenIdValidator validator, HttpRequest? request = null)
+    private static async Task<(string State, string ReturnTo)> BeginLoginAsync(
+        SteamOpenIdValidator validator,
+        HttpRequest? request = null)
     {
         var state = validator.CreateState();
-        var uri = validator.BuildLoginRedirectUri(state, request ?? FakeRequest());
+        var uri = await validator.BuildLoginRedirectUriAsync(state, request ?? FakeRequest());
         var returnTo = Microsoft.AspNetCore.WebUtilities.QueryHelpers
             .ParseQuery(uri.Query)["openid.return_to"].ToString();
         return (state, returnTo);
@@ -50,7 +52,7 @@ public class SteamOpenIdValidatorTests
             Content = new StringContent("ns:http://specs.openid.net/auth/2.0\nis_valid:false\n")
         });
         var validator = Create(handler, out _);
-        var (state, returnTo) = BeginLogin(validator);
+        var (state, returnTo) = await BeginLoginAsync(validator);
 
         var query = new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
         {
@@ -76,7 +78,7 @@ public class SteamOpenIdValidatorTests
             Content = new StringContent("ns:http://specs.openid.net/auth/2.0\nis_valid:true\n")
         });
         var validator = Create(handler, out _);
-        var (state, returnTo) = BeginLogin(validator);
+        var (state, returnTo) = await BeginLoginAsync(validator);
         const string nonce = "2026-01-01T00:00:00Zunique2";
 
         var query = new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
@@ -95,7 +97,7 @@ public class SteamOpenIdValidatorTests
         Assert.Equal("76561198000000001", first.SteamId);
 
         // State already consumed — replay with same state fails even before nonce.
-        var (state2, returnTo2) = BeginLogin(validator);
+        var (state2, returnTo2) = await BeginLoginAsync(validator);
         var queryReplay = new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
         {
             ["openid.mode"] = "id_res",
@@ -120,7 +122,7 @@ public class SteamOpenIdValidatorTests
             Content = new StringContent("is_valid:true\n")
         });
         var validator = Create(handler, out _);
-        var (state, returnTo) = BeginLogin(validator);
+        var (state, returnTo) = await BeginLoginAsync(validator);
 
         var query = new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
         {
@@ -139,7 +141,7 @@ public class SteamOpenIdValidatorTests
     }
 
     [Fact]
-    public void BuildLoginRedirectUri_uses_request_host_when_config_empty()
+    public async Task BuildLoginRedirectUri_uses_request_host_when_config_empty()
     {
         var handler = new StubHandler(_ => new HttpResponseMessage());
         var validator = Create(handler, out _, new SteamOpenIdOptions
@@ -152,7 +154,7 @@ public class SteamOpenIdValidatorTests
         });
 
         var state = validator.CreateState();
-        var uri = validator.BuildLoginRedirectUri(state, FakeRequest("prod.example"));
+        var uri = await validator.BuildLoginRedirectUriAsync(state, FakeRequest("prod.example"));
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
 
         Assert.Equal(
@@ -162,7 +164,7 @@ public class SteamOpenIdValidatorTests
     }
 
     [Fact]
-    public void BuildLoginRedirectUri_prefers_PublicOrigin_over_request_host()
+    public async Task BuildLoginRedirectUri_prefers_PublicOrigin_over_request_host()
     {
         var handler = new StubHandler(_ => new HttpResponseMessage());
         var validator = Create(handler, out _, new SteamOpenIdOptions
@@ -175,7 +177,7 @@ public class SteamOpenIdValidatorTests
         });
 
         var state = validator.CreateState();
-        var uri = validator.BuildLoginRedirectUri(state, FakeRequest("internal.example"));
+        var uri = await validator.BuildLoginRedirectUriAsync(state, FakeRequest("internal.example"));
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
 
         Assert.StartsWith(
@@ -195,5 +197,66 @@ public class SteamOpenIdValidatorTests
             HttpRequestMessage request,
             CancellationToken cancellationToken) =>
             Task.FromResult(_responder(request));
+    }
+
+    internal sealed class InMemoryAuthOneTimeTokenRepository : IAuthOneTimeTokenRepository
+    {
+        private readonly ConcurrentDictionary<string, (string? Payload, DateTimeOffset ExpiresAt, DateTimeOffset? ConsumedAt)> _store = new();
+
+        private static string Compose(string purpose, string key) => $"{purpose}\n{key}";
+
+        public Task<bool> TryInsertAsync(
+            string purpose,
+            string key,
+            string? payload,
+            DateTimeOffset expiresAt,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_store.TryAdd(Compose(purpose, key), (payload, expiresAt, null)));
+        }
+
+        public Task<string?> TryGetPayloadAsync(
+            string purpose,
+            string key,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_store.TryGetValue(Compose(purpose, key), out var entry))
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            if (entry.ConsumedAt is not null || entry.ExpiresAt <= DateTimeOffset.UtcNow)
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            return Task.FromResult(entry.Payload);
+        }
+
+        public Task<(bool Success, string? Payload)> TryConsumeAsync(
+            string purpose,
+            string key,
+            CancellationToken cancellationToken = default)
+        {
+            var composed = Compose(purpose, key);
+            while (true)
+            {
+                if (!_store.TryGetValue(composed, out var entry))
+                {
+                    return Task.FromResult((false, (string?)null));
+                }
+
+                if (entry.ConsumedAt is not null || entry.ExpiresAt <= DateTimeOffset.UtcNow)
+                {
+                    return Task.FromResult((false, (string?)null));
+                }
+
+                var consumed = entry with { ConsumedAt = DateTimeOffset.UtcNow };
+                if (_store.TryUpdate(composed, consumed, entry))
+                {
+                    return Task.FromResult((true, entry.Payload));
+                }
+            }
+        }
     }
 }

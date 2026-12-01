@@ -48,12 +48,12 @@ namespace achiev_hub.Server.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(5,2)");
 
                     b.Property<string>("ImageUrlLock")
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
+                        .HasMaxLength(90)
+                        .HasColumnType("character varying(90)");
 
                     b.Property<string>("ImageUrlUnlock")
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
+                        .HasMaxLength(90)
+                        .HasColumnType("character varying(90)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -69,6 +69,43 @@ namespace achiev_hub.Server.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_achievements_ApiName_not_empty", "length(btrim(\"ApiName\")) > 0");
                         });
+                });
+
+            modelBuilder.Entity("achiev_hub.Server.Domain.Entities.AuthOneTimeToken", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Payload")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("Purpose", "Key")
+                        .IsUnique();
+
+                    b.ToTable("auth_one_time_tokens", (string)null);
                 });
 
             modelBuilder.Entity("achiev_hub.Server.Domain.Entities.EmailVerification", b =>
@@ -99,7 +136,15 @@ namespace achiev_hub.Server.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("FailedAttempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime>("LastSentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LockedUntil")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("VerifiedAt")
@@ -241,6 +286,34 @@ namespace achiev_hub.Server.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("goal_achievements", (string)null);
+                });
+
+            modelBuilder.Entity("achiev_hub.Server.Domain.Entities.ManualSyncRateLimit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("LastSyncAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("manual_sync_rate_limits", (string)null);
                 });
 
             modelBuilder.Entity("achiev_hub.Server.Domain.Entities.User", b =>
@@ -540,6 +613,17 @@ namespace achiev_hub.Server.Infrastructure.Persistence.Migrations
                     b.Navigation("Achievement");
 
                     b.Navigation("Goal");
+                });
+
+            modelBuilder.Entity("achiev_hub.Server.Domain.Entities.ManualSyncRateLimit", b =>
+                {
+                    b.HasOne("achiev_hub.Server.Domain.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("achiev_hub.Server.Domain.Entities.ManualSyncRateLimit", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("achiev_hub.Server.Domain.Entities.UserSyncStatus", b =>

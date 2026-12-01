@@ -2,6 +2,9 @@
   "ConnectionStrings": {
     "DefaultConnection": "Host=localhost;Port=6110;Database=achievhub;Username=postgres;Password=YOUR_PASSWORD;SSL Mode=Disable"
   },
+  "Auth": {
+    "RequireEmailVerification": false
+  },
   "Jwt": {
     "Key": "",
     "Issuer": "achiev-hub.Server",

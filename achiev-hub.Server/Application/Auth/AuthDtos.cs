@@ -21,3 +21,10 @@ public class LoginResponseDto
     public string TokenType { get; set; } = "Bearer";
     public AuthUserDto User { get; set; } = null!;
 }
+
+/// <summary>Result of Steam OpenID callback after login/link and exchange-code creation.</summary>
+public sealed class SteamOpenIdCompleteDto
+{
+    public LoginResponseDto Login { get; set; } = null!;
+    public string ExchangeCode { get; set; } = string.Empty;
+}

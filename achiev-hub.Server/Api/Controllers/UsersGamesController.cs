@@ -43,19 +43,10 @@ public class UsersGamesController : ApiControllerBase
         }
     }
 
+    [Authorize(Roles = "admin")]
     [HttpPost]
     public async Task<ActionResult<UsersGameDto>> Create(CreateUsersGameRequest request, CancellationToken cancellationToken)
     {
-        if (ResolveUserId() is not int userId)
-        {
-            return Unauthorized();
-        }
-
-        if (!IsAdmin())
-        {
-            request.UserId = userId;
-        }
-
         try
         {
             var created = await _usersGames.CreateAsync(request, cancellationToken);
@@ -67,22 +58,12 @@ public class UsersGamesController : ApiControllerBase
         }
     }
 
+    [Authorize(Roles = "admin")]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<UsersGameDto>> Update(int id, UpdateUsersGameRequest request, CancellationToken cancellationToken)
     {
         try
         {
-            var existing = await _usersGames.GetByIdAsync(id, cancellationToken);
-            if (ForbidUnlessSelfOrAdmin(existing.UserId) is { } denied)
-            {
-                return denied;
-            }
-
-            if (!IsAdmin())
-            {
-                request.UserId = existing.UserId;
-            }
-
             return Ok(await _usersGames.UpdateAsync(id, request, cancellationToken));
         }
         catch (Exception ex)

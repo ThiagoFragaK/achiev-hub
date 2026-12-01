@@ -3,15 +3,15 @@ services:
     image: postgres:16-alpine
     container_name: achievhub-postgres
     environment:
-      POSTGRES_USER: ""
-      POSTGRES_PASSWORD: ""
-      POSTGRES_DB: achievhub
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-achievhub}
     ports:
-      - "6110:5432"
+      - "${POSTGRES_PORT:-6110}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d achievhub"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -20,8 +20,8 @@ services:
     image: rabbitmq:3.13-management-alpine
     container_name: achievhub-rabbitmq
     environment:
-      RABBITMQ_DEFAULT_USER: ""
-      RABBITMQ_DEFAULT_PASS: ""
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     ports:
       - "${RABBITMQ_PORT:-5672}:5672"
       - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
@@ -36,20 +36,22 @@ services:
       context: .
       dockerfile: achiev-hub.Server/Dockerfile
     ports:
-      - "8080:8080"
+      - "${API_PORT:-8080}:8080"
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
-      ConnectionStrings__DefaultConnection: ""
-      Jwt__Key: ""
+      AllowedHosts: ${ALLOWED_HOSTS:-localhost}
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-achievhub};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};SSL Mode=Disable;Maximum Pool Size=30"
+      Jwt__Key: ${Jwt__Key:?Set Jwt__Key in .env}
       Jwt__Issuer: "achiev-hub.Server"
       Jwt__Audience: "achiev-hub.Client"
       Jwt__ExpiryMinutes: "30"
-      SteamApi__ApiKey: "${STEAM_API_KEY:-}"
+      SteamApi__ApiKey: ${STEAM_API_KEY:?Set STEAM_API_KEY in .env}
+      SteamOpenId__PublicOrigin: ${SteamOpenId__PublicOrigin:?Set SteamOpenId__PublicOrigin in .env}
       RabbitMQ__Host: rabbitmq
       RabbitMQ__Port: "5672"
-      RabbitMQ__Username: ""
-      RabbitMQ__Password: ""
+      RabbitMQ__Username: ${RABBITMQ_USER}
+      RabbitMQ__Password: ${RABBITMQ_PASSWORD}
     depends_on:
       postgres:
         condition: service_healthy

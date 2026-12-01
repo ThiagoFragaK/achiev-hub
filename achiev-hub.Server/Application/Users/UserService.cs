@@ -1,39 +1,21 @@
-using achiev_hub.Server.Application.Users;
-using achiev_hub.Server.Application.Users.Interfaces;
-using achiev_hub.Server.Application.Games;
-using achiev_hub.Server.Application.Games.Interfaces;
-using achiev_hub.Server.Application.Achievements;
-using achiev_hub.Server.Application.Achievements.Interfaces;
-using achiev_hub.Server.Application.Goals;
-using achiev_hub.Server.Application.Goals.Interfaces;
-using achiev_hub.Server.Domain.Entities;
-using achiev_hub.Server.Domain.Interfaces;
-using achiev_hub.Server.Domain.Enums;
+using achiev_hub.Server.Application.Auth;
 using achiev_hub.Server.Application.Common;
 using achiev_hub.Server.Application.Common.Interfaces;
-using achiev_hub.Server.Application.Steam;
-using achiev_hub.Server.Application.Steam.Interfaces;
-using achiev_hub.Server.Application.Auth;
-using achiev_hub.Server.Application.Auth.Interfaces;
-using achiev_hub.Server.Application.Stats;
-using achiev_hub.Server.Application.Stats.Interfaces;
-using achiev_hub.Server.Infrastructure.Auth;
+using achiev_hub.Server.Application.Users.Interfaces;
+using achiev_hub.Server.Domain.Entities;
+using achiev_hub.Server.Domain.Enums;
 
 namespace achiev_hub.Server.Application.Users;
 
 public class UserService : IUserService
 {
     private readonly IRepository<User> _users;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public UserService(IRepository<User> users)
+    public UserService(IRepository<User> users, IUnitOfWork unitOfWork)
     {
         _users = users;
-    }
-
-    public Task<IReadOnlyList<UserDto>> GetAllAsync(CancellationToken cancellationToken = default)
-    {
-        throw new InvalidOperationException(
-            "Listing all users is disabled. Query by id.");
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<UserDto> GetByIdAsync(int id, CancellationToken cancellationToken = default)
@@ -45,7 +27,7 @@ public class UserService : IUserService
     {
         if (!PasswordValidator.IsValid(request.Password, out var passwordError))
         {
-            throw new ConflictException(passwordError);
+            throw new BadRequestException(passwordError);
         }
 
         await EnsureEmailIsUniqueAsync(request.Email, null, cancellationToken);
@@ -63,7 +45,7 @@ public class UserService : IUserService
         };
 
         await _users.AddAsync(user, cancellationToken);
-        await _users.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
         return Map(user);
     }
 
@@ -73,20 +55,31 @@ public class UserService : IUserService
         await EnsureEmailIsUniqueAsync(request.Email, id, cancellationToken);
         await EnsureSteamIdIsUniqueAsync(request.SteamId, id, cancellationToken);
 
-        user.Email = request.Email.Trim();
-        user.SteamId = NormalizeSteamId(request.SteamId);
+        var nextEmail = request.Email.Trim();
+        var nextSteamId = NormalizeSteamId(request.SteamId);
+        var credentialsChanged = !string.Equals(user.Email, nextEmail, StringComparison.Ordinal)
+            || !string.Equals(user.SteamId, nextSteamId, StringComparison.Ordinal)
+            || !string.IsNullOrWhiteSpace(request.Password);
+
+        user.Email = nextEmail;
+        user.SteamId = nextSteamId;
         if (!string.IsNullOrWhiteSpace(request.Password))
         {
             if (!PasswordValidator.IsValid(request.Password, out var passwordError))
             {
-                throw new ConflictException(passwordError);
+                throw new BadRequestException(passwordError);
             }
 
             user.Password = BCrypt.Net.BCrypt.HashPassword(request.Password);
         }
 
+        if (credentialsChanged)
+        {
+            user.TokenVersion++;
+        }
+
         _users.Update(user);
-        await _users.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
         return Map(user);
     }
 
@@ -94,7 +87,7 @@ public class UserService : IUserService
     {
         var user = await GetRequiredAsync(id, cancellationToken);
         _users.Remove(user);
-        await _users.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<User> GetRequiredAsync(int id, CancellationToken cancellationToken)

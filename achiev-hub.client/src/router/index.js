@@ -70,13 +70,13 @@ const router = createRouter({
         {
             path: '/style-guide',
             name: 'style-guide',
-            component: StyleGuide,
-            meta: { public: true }
+            component: StyleGuide
         }
     ]
 })
 
 router.beforeEach((to) => {
+    // Cookie-backed session is hydrated in main.js via bootstrapSession() before mount.
     if (to.meta.public) return true
     if (!isAuthenticated()) {
         return { name: 'login', query: { redirect: to.fullPath } }

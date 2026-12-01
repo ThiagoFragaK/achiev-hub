@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Restore
+        run: dotnet restore achiev-hub.slnx
+      - name: Build
+        run: dotnet build achiev-hub.slnx --no-restore -c Release
+      - name: Test
+        run: dotnet test achiev-hub.slnx --no-build -c Release --verbosity normal
+
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: achiev-hub.client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: achiev-hub.client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

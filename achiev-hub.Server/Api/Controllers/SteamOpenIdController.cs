@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text.Json;
 using achiev_hub.Server.Application.Auth;
 using achiev_hub.Server.Application.Auth.Interfaces;
 using achiev_hub.Server.Infrastructure.Auth;
@@ -7,7 +6,6 @@ using achiev_hub.Server.Infrastructure.Options;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace achiev_hub.Server.Api.Controllers;
@@ -17,29 +15,26 @@ namespace achiev_hub.Server.Api.Controllers;
 [EnableRateLimiting("auth")]
 public class SteamOpenIdController : ControllerBase
 {
-    private readonly SteamOpenIdValidator _openId;
+    private readonly ISteamOpenIdValidator _openId;
     private readonly IAuthenticationService _auth;
-    private readonly IMemoryCache _cache;
     private readonly SteamOpenIdOptions _options;
     private readonly JwtSettings _jwtSettings;
 
     public SteamOpenIdController(
-        SteamOpenIdValidator openId,
+        ISteamOpenIdValidator openId,
         IAuthenticationService auth,
-        IMemoryCache cache,
         IOptions<SteamOpenIdOptions> options,
         IOptions<JwtSettings> jwtSettings)
     {
         _openId = openId;
         _auth = auth;
-        _cache = cache;
         _options = options.Value;
         _jwtSettings = jwtSettings.Value;
     }
 
     [AllowAnonymous]
     [HttpGet]
-    public IActionResult Begin([FromQuery] bool link = false)
+    public async Task<IActionResult> Begin([FromQuery] bool link = false, CancellationToken cancellationToken = default)
     {
         var state = _openId.CreateState();
         if (link)
@@ -55,14 +50,14 @@ public class SteamOpenIdController : ControllerBase
                 return Unauthorized();
             }
 
-            _cache.Set(
-                LinkCacheKey(state),
-                id,
-                new MemoryCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10),
-                    Size = 1
-                });
+            try
+            {
+                await _auth.BeginSteamLinkAsync(id, state, cancellationToken);
+            }
+            catch (InvalidOperationException)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = "Unable to start Steam link." });
+            }
         }
 
         Response.Cookies.Append(
@@ -78,7 +73,8 @@ public class SteamOpenIdController : ControllerBase
                 Path = "/"
             });
 
-        return Redirect(_openId.BuildLoginRedirectUri(state, Request).ToString());
+        var redirectUri = await _openId.BuildLoginRedirectUriAsync(state, Request, cancellationToken);
+        return Redirect(redirectUri.ToString());
     }
 
     [AllowAnonymous]
@@ -94,16 +90,10 @@ public class SteamOpenIdController : ControllerBase
             return Redirect($"{_options.FrontendErrorPath}?steam_error={Uri.EscapeDataString(validation.Error ?? "openid_failed")}");
         }
 
-        object authResult;
-        if (_cache.TryGetValue(LinkCacheKey(stateCookie!), out int linkUserId))
-        {
-            _cache.Remove(LinkCacheKey(stateCookie!));
-            authResult = await _auth.LinkVerifiedSteamIdAsync(linkUserId, validation.SteamId!, cancellationToken);
-        }
-        else
-        {
-            authResult = await _auth.LoginWithVerifiedSteamIdAsync(validation.SteamId!, cancellationToken);
-        }
+        var authResult = await _auth.CompleteSteamOpenIdAsync(
+            validation.SteamId!,
+            stateCookie,
+            cancellationToken);
 
         if (AuthResult.IsError(authResult, out var error))
         {
@@ -113,45 +103,28 @@ public class SteamOpenIdController : ControllerBase
             return Redirect($"{_options.FrontendErrorPath}?{q}");
         }
 
-        var login = (LoginResponseDto)authResult;
-        var code = Convert.ToBase64String(Guid.NewGuid().ToByteArray())
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
-        _cache.Set(
-            ExchangeCacheKey(code),
-            JsonSerializer.Serialize(login),
-            new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2),
-                Size = 1
-            });
-
-        return Redirect($"/login?steam_code={Uri.EscapeDataString(code)}");
+        var complete = (SteamOpenIdCompleteDto)authResult;
+        return Redirect($"/login?steam_code={Uri.EscapeDataString(complete.ExchangeCode)}");
     }
 
     [AllowAnonymous]
     [HttpPost("exchange")]
-    public IActionResult Exchange([FromBody] SteamCodeExchangeRequest request)
+    public async Task<IActionResult> Exchange(
+        [FromBody] SteamCodeExchangeRequest request,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Code))
         {
             return BadRequest(new { message = "code is required" });
         }
 
-        var key = ExchangeCacheKey(request.Code.Trim());
-        if (!_cache.TryGetValue(key, out string? json) || string.IsNullOrEmpty(json))
+        var result = await _auth.ExchangeSteamCodeAsync(request.Code, cancellationToken);
+        if (AuthResult.IsError(result, out var error))
         {
-            return Unauthorized(new { message = "Invalid or expired Steam login code." });
+            return StatusCode(error.HttpStatus, new { message = error.Message });
         }
 
-        _cache.Remove(key);
-        var login = JsonSerializer.Deserialize<LoginResponseDto>(json);
-        if (login is null || string.IsNullOrWhiteSpace(login.AccessToken))
-        {
-            return Unauthorized(new { message = "Invalid or expired Steam login code." });
-        }
-
+        var login = (LoginResponseDto)result;
         AuthCookie.Append(Response, Request, login.AccessToken, _jwtSettings.ExpiryMinutes);
         return Ok(new
         {
@@ -164,9 +137,6 @@ public class SteamOpenIdController : ControllerBase
             }
         });
     }
-
-    private static string LinkCacheKey(string state) => $"openid:link:{state}";
-    private static string ExchangeCacheKey(string code) => $"openid:exchange:{code}";
 }
 
 public sealed class SteamCodeExchangeRequest
