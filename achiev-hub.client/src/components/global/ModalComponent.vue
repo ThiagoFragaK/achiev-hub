@@ -26,7 +26,6 @@
                             data-bs-dismiss="modal"
                             aria-label="Close"
                             :disabled="isLoading"
-                            @click="$emit('cancel')"
                         />
                     </div>
                 </slot>
@@ -44,7 +43,6 @@
                             class="btn btn-outline-secondary"
                             data-bs-dismiss="modal"
                             :disabled="isLoading"
-                            @click="onCancel"
                         >
                             {{ cancelText }}
                         </button>
@@ -116,6 +114,14 @@ export default {
         scrollable: {
             type: Boolean,
             default: false
+        },
+        closeOnBackdrop: {
+            type: Boolean,
+            default: false
+        },
+        closeOnEscape: {
+            type: Boolean,
+            default: false
         }
     },
     emits: ['save', 'cancel'],
@@ -126,12 +132,15 @@ export default {
     },
     mounted() {
         this.modalInstance = new Modal(this.$refs.modalEl, {
-            backdrop: 'static',
-            keyboard: false
+            backdrop: this.closeOnBackdrop ? true : 'static',
+            keyboard: this.closeOnEscape || this.closeOnBackdrop
         })
+        this.$refs.modalEl.addEventListener('hide.bs.modal', this.onBackdropHide)
     },
     beforeUnmount() {
+        this.$refs.modalEl?.removeEventListener('hide.bs.modal', this.onBackdropHide)
         this.modalInstance?.dispose()
+        this.clearOrphanedScrollLock()
     },
     methods: {
         open() {
@@ -140,9 +149,17 @@ export default {
         close() {
             this.modalInstance?.hide()
         },
-        onCancel() {
+        onBackdropHide() {
             this.$emit('cancel')
-            this.close()
+        },
+        clearOrphanedScrollLock() {
+            if (document.querySelector('.modal.show')) {
+                return
+            }
+            document.body.classList.remove('modal-open')
+            document.body.style.removeProperty('overflow')
+            document.body.style.removeProperty('padding-right')
+            document.querySelectorAll('.modal-backdrop').forEach((backdrop) => backdrop.remove())
         }
     }
 }

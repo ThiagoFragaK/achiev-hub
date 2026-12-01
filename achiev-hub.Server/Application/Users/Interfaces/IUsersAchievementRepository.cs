@@ -38,6 +38,11 @@ public interface IUsersAchievementRepository
         IReadOnlyCollection<int> achievementIds,
         CancellationToken cancellationToken = default);
 
+    Task<UsersAchievement?> GetByUserAndAchievementAsync(
+        int userId,
+        int achievementId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyDictionary<int, int>> GetCountsByGameIdsAsync(
         int userId,
         IReadOnlyCollection<int> gameIds,
@@ -81,6 +86,7 @@ public sealed class UnlockMonthCountRow
 
 public sealed class RecentAchievementRow
 {
+    public int AchievementId { get; set; }
     public string AchievementName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public string? ImageUrlUnlock { get; set; }

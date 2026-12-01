@@ -101,6 +101,8 @@
                     :excludeIds="goalAchievementIds"
                     :key="tableKey"
                     @selectedRows="onSelectedRows"
+                    @attached="onAchievementAttached"
+                    @detached="onAchievementAttached"
                 />
             </div>
         </div>
@@ -216,6 +218,11 @@ export default {
         },
         onSelectedRows(rows) {
             this.selectedRows = rows || []
+        },
+        async onAchievementAttached() {
+            await this.loadActiveGoal()
+            // Reload in place — remounting while the detail modal is open leaves body scroll locked.
+            await this.$refs.achievementsTable?.getAchievements?.()
         },
         async loadActiveGoal() {
             this.goalChecked = false

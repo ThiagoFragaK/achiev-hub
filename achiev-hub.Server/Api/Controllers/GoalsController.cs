@@ -226,6 +226,27 @@ public class GoalsController : ApiControllerBase
         }
     }
 
+    [HttpDelete("{id:int}/achievements/{achievementId:int}")]
+    public async Task<ActionResult<GoalDto>> DetachAchievement(
+        int id,
+        int achievementId,
+        CancellationToken cancellationToken)
+    {
+        if (ResolveUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            return Ok(await _goalService.DetachAchievementAsync(userId, id, achievementId, cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            return HandleException(ex);
+        }
+    }
+
     [HttpPut("{id:int}/achievements")]
     public async Task<ActionResult<GoalDto>> ReplaceAchievements(
         int id,

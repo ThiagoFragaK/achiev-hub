@@ -176,6 +176,41 @@ public class GoalRepository : IGoalRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<ActiveGoalSummary?> GetActiveGoalSummaryAsync(
+        int userId,
+        int gameId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.Goals
+            .AsNoTracking()
+            .Where(g => g.UserId == userId && g.GameId == gameId && g.Status == GoalStatus.Active)
+            .Select(g => new ActiveGoalSummary
+            {
+                GoalId = g.Id,
+                AchievementCount = g.GoalAchievements.Count
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<ActiveGoalAchievementMembership?> GetActiveGoalMembershipAsync(
+        int userId,
+        int achievementId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.GoalAchievements
+            .AsNoTracking()
+            .Where(ga =>
+                ga.AchievementId == achievementId
+                && ga.Goal.UserId == userId
+                && ga.Goal.Status == GoalStatus.Active)
+            .Select(ga => new ActiveGoalAchievementMembership
+            {
+                GoalId = ga.GoalId,
+                Status = ga.Status
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<DateTimeOffset>> GetCompletedDatesSinceAsync(
         int userId,
         DateTimeOffset since,
