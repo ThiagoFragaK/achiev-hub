@@ -111,30 +111,10 @@
                         :excludeIds="goalAchievementIds"
                         :key="tableKey"
                         @selectedRows="onSelectedRows"
+                        @attached="onAchievementAttached"
+                        @detached="onAchievementAttached"
                     />
                 </div>
-
-                <GamesFilters
-                    ref="filters"
-                    v-model="filters"
-                    collapse-id="game-achievement-filters"
-                    @apply-filters="applyFilters"
-                />
-
-                <p v-if="syncError" class="text-danger small">{{ syncError }}</p>
-                <p v-if="attachError" class="text-danger small">{{ attachError }}</p>
-
-                <GamesAchievementsTable
-                    ref="achievementsTable"
-                    :gameId="gameId"
-                    :filters="appliedFilters"
-                    :hasSelection="canAttachSelection"
-                    :excludeIds="goalAchievementIds"
-                    :key="tableKey"
-                    @selectedRows="onSelectedRows"
-                    @attached="onAchievementAttached"
-                    @detached="onAchievementAttached"
-                />
             </div>
         </div>
     </AppShell>
