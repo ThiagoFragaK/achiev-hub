@@ -7,6 +7,8 @@
         "dev": "vite",
         "build": "vite build",
         "preview": "vite preview",
+        "test": "vitest run",
+        "test:watch": "vitest",
         "lint": "run-s lint:*",
         "lint:oxlint": "oxlint . --fix",
         "lint:eslint": "eslint . --fix --cache"
@@ -27,11 +29,13 @@
         "eslint-plugin-oxlint": "~1.60.0",
         "eslint-plugin-vue": "~10.8.0",
         "globals": "^17.5.0",
+        "happy-dom": "^20.14.6",
         "npm-run-all2": "^8.0.4",
         "oxlint": "~1.60.0",
         "sass": "^1.103.1",
         "vite": "^8.0.8",
-        "vite-plugin-vue-devtools": "^8.1.1"
+        "vite-plugin-vue-devtools": "^8.1.1",
+        "vitest": "^4.1.12"
     },
     "engines": {
         "node": "^20.19.0 || >=22.12.0"

@@ -8,40 +8,45 @@ using achiev_hub.Server.Application.Users;
 using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Domain.Enums;
 using achiev_hub.Server.Domain.Interfaces;
-using achiev_hub.Server.Infrastructure.Auth;
+using achiev_hub.Server.Infrastructure.Options;
 using achiev_hub.Server.Infrastructure.Steam.Models;
+using Microsoft.Extensions.Options;
 
 namespace achiev_hub.Server.Application.Auth;
 
 public class RegistrationService : IRegistrationService
 {
     public const int ResendCooldownSeconds = 60;
+    public const int MaxFailedAttempts = 5;
     private static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ConsumeTokenLifetime = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+    private const string GenericRegistrationConflict = "Unable to complete registration with the provided details.";
+    private const string GenericVerificationInvalid = "Verification code is invalid or expired";
 
     private readonly IRepository<User> _users;
     private readonly IRepository<EmailVerification> _verifications;
     private readonly IEmailSender _emailSender;
-    private readonly IHostEnvironment _environment;
+    private readonly AuthOptions _authOptions;
     private readonly ISteamApiClient _steamApiClient;
     private readonly ISteamSyncClient _steamSyncClient;
-    private readonly JwtTokenService _jwtTokenService;
+    private readonly IJwtTokenService _jwtTokenService;
     private readonly ILogger<RegistrationService> _logger;
 
     public RegistrationService(
         IRepository<User> users,
         IRepository<EmailVerification> verifications,
         IEmailSender emailSender,
-        IHostEnvironment environment,
+        IOptions<AuthOptions> authOptions,
         ISteamApiClient steamApiClient,
         ISteamSyncClient steamSyncClient,
-        JwtTokenService jwtTokenService,
+        IJwtTokenService jwtTokenService,
         ILogger<RegistrationService> logger)
     {
         _users = users;
         _verifications = verifications;
         _emailSender = emailSender;
-        _environment = environment;
+        _authOptions = authOptions.Value;
         _steamApiClient = steamApiClient;
         _steamSyncClient = steamSyncClient;
         _jwtTokenService = jwtTokenService;
@@ -63,7 +68,7 @@ public class RegistrationService : IRegistrationService
 
         if (await _users.AnyAsync(u => u.SteamId == validation.SteamId, cancellationToken))
         {
-            return AuthResult.Fail("Steam ID is already registered", 409);
+            return AuthResult.Fail(GenericRegistrationConflict, 409);
         }
 
         return new
@@ -100,9 +105,10 @@ public class RegistrationService : IRegistrationService
             return AuthResult.Fail("Email is required", 422);
         }
 
+        // Anti-enumeration: same success path whether or not the email is already registered.
         if (await _users.AnyAsync(u => u.Email == normalizedEmail, cancellationToken))
         {
-            return AuthResult.Fail("Email is already registered", 409);
+            return new { success = true, message = "Verification code sent", cooldownSeconds = ResendCooldownSeconds };
         }
 
         var existing = await _verifications.FirstOrDefaultAsync(
@@ -113,6 +119,11 @@ public class RegistrationService : IRegistrationService
         var now = DateTime.UtcNow;
         if (existing is not null)
         {
+            if (existing.LockedUntil is DateTime lockedUntil && lockedUntil > now)
+            {
+                return AuthResult.Fail("Too many failed attempts. Please try again later.", 429);
+            }
+
             var elapsed = now - existing.LastSentAt;
             if (elapsed < TimeSpan.FromSeconds(ResendCooldownSeconds))
             {
@@ -121,7 +132,8 @@ public class RegistrationService : IRegistrationService
             }
         }
 
-        var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        // 8-digit code (was 6) for higher entropy.
+        var code = RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString();
         var codeHash = HashValue(code);
 
         if (existing is null)
@@ -136,6 +148,8 @@ public class RegistrationService : IRegistrationService
         existing.VerifiedAt = null;
         existing.ConsumeTokenHash = null;
         existing.ConsumeTokenExpiresAt = null;
+        existing.FailedAttempts = 0;
+        existing.LockedUntil = null;
 
         await _emailSender.SendAsync(
             normalizedEmail,
@@ -161,21 +175,36 @@ public class RegistrationService : IRegistrationService
             trackChanges: true,
             cancellationToken);
 
-        if (verification is null || verification.ExpiresAt < DateTime.UtcNow)
+        var now = DateTime.UtcNow;
+        if (verification is null || verification.ExpiresAt < now)
         {
-            return AuthResult.Fail("Verification code is invalid or expired", 400);
+            return AuthResult.Fail(GenericVerificationInvalid, 400);
+        }
+
+        if (verification.LockedUntil is DateTime lockedUntil && lockedUntil > now)
+        {
+            return AuthResult.Fail("Too many failed attempts. Please try again later.", 429);
         }
 
         if (!SecureEquals(verification.CodeHash, HashValue(code.Trim())))
         {
-            return AuthResult.Fail("Verification code is invalid or expired", 400);
+            verification.FailedAttempts++;
+            if (verification.FailedAttempts >= MaxFailedAttempts)
+            {
+                verification.LockedUntil = now.Add(LockoutDuration);
+            }
+
+            await _verifications.SaveChangesAsync(cancellationToken);
+            return AuthResult.Fail(GenericVerificationInvalid, 400);
         }
 
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        verification.VerifiedAt = DateTime.UtcNow;
+        verification.VerifiedAt = now;
         verification.ConsumeTokenHash = HashValue(token);
-        verification.ConsumeTokenExpiresAt = DateTime.UtcNow.Add(ConsumeTokenLifetime);
+        verification.ConsumeTokenExpiresAt = now.Add(ConsumeTokenLifetime);
         verification.CodeHash = string.Empty;
+        verification.FailedAttempts = 0;
+        verification.LockedUntil = null;
 
         await _verifications.SaveChangesAsync(cancellationToken);
 
@@ -185,17 +214,17 @@ public class RegistrationService : IRegistrationService
     public async Task<object> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
         var normalizedEmail = NormalizeEmail(request.Email);
-        var bypassEmailVerification = _environment.IsDevelopment();
+        var requireEmailVerification = _authOptions.RequireEmailVerification;
 
         if (string.IsNullOrWhiteSpace(normalizedEmail)
             || string.IsNullOrWhiteSpace(request.SteamId)
             || string.IsNullOrWhiteSpace(request.Password)
-            || (!bypassEmailVerification && string.IsNullOrWhiteSpace(request.EmailVerifiedToken)))
+            || (requireEmailVerification && string.IsNullOrWhiteSpace(request.EmailVerifiedToken)))
         {
             return AuthResult.Fail(
-                bypassEmailVerification
-                    ? "Steam ID, email, and password are required"
-                    : "Steam ID, email, password, and verified email token are required",
+                requireEmailVerification
+                    ? "Steam ID, email, password, and verified email token are required"
+                    : "Steam ID, email, and password are required",
                 422);
         }
 
@@ -212,11 +241,11 @@ public class RegistrationService : IRegistrationService
 
         if (await _users.AnyAsync(u => u.Email == normalizedEmail, cancellationToken))
         {
-            return AuthResult.Fail("Email is already registered", 409);
+            return AuthResult.Fail(GenericRegistrationConflict, 409);
         }
 
         EmailVerification? verification = null;
-        if (!bypassEmailVerification)
+        if (requireEmailVerification)
         {
             verification = await _verifications.FirstOrDefaultAsync(
                 v => v.Email == normalizedEmail,
@@ -242,7 +271,7 @@ public class RegistrationService : IRegistrationService
             Password = BCrypt.Net.BCrypt.HashPassword(request.Password),
             Role = "user",
             Status = (int)StatusEnum.FirstSync,
-            IsEmailVerified = !bypassEmailVerification,
+            IsEmailVerified = requireEmailVerification,
             TokenVersion = 0
         };
 

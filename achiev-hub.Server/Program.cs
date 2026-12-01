@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
+using achiev_hub.Server.Api.ExceptionHandling;
 using achiev_hub.Server.Application.Achievements;
 using achiev_hub.Server.Application.Achievements.Interfaces;
 using achiev_hub.Server.Application.Auth;
@@ -21,22 +23,23 @@ using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Domain.Interfaces;
 using achiev_hub.Server.Infrastructure.Auth;
 using achiev_hub.Server.Infrastructure.Email;
-using achiev_hub.Server.Infrastructure.Options;
 using achiev_hub.Server.Infrastructure.HealthChecks;
 using achiev_hub.Server.Infrastructure.HealthChecks.Interfaces;
 using achiev_hub.Server.Infrastructure.Messaging;
 using achiev_hub.Server.Infrastructure.Messaging.Interfaces;
+using achiev_hub.Server.Infrastructure.Options;
 using achiev_hub.Server.Infrastructure.Persistence;
 using achiev_hub.Server.Infrastructure.Persistence.Repository;
+using achiev_hub.Server.Infrastructure.Security;
 using achiev_hub.Server.Infrastructure.Startup;
 using achiev_hub.Server.Infrastructure.Startup.Interfaces;
-using achiev_hub.Server.Infrastructure.Security;
 using achiev_hub.Server.Infrastructure.Steam;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -53,13 +56,25 @@ if (builder.Environment.IsDevelopment())
 
 builder.Services.Configure<SteamApiOptions>(builder.Configuration.GetSection(SteamApiOptions.SectionName));
 builder.Services.Configure<SteamOpenIdOptions>(builder.Configuration.GetSection(SteamOpenIdOptions.SectionName));
+builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
 builder.Services.Configure<SendGridOptions>(builder.Configuration.GetSection(SendGridOptions.SectionName));
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"));
 builder.Services.Configure<StartupHealthCheckOptions>(builder.Configuration.GetSection(StartupHealthCheckOptions.SectionName));
-builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
+builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+builder.Services.AddProblemDetails();
 builder.Services.AddHttpClient<ISteamApiClient, SteamApiClient>();
-builder.Services.AddHttpClient<SteamOpenIdValidator>();
+builder.Services.AddHttpClient("SteamOpenId");
+builder.Services.AddScoped<IAuthOneTimeTokenRepository, AuthOneTimeTokenRepository>();
+builder.Services.AddScoped<ISteamOpenIdValidator>(sp =>
+{
+    var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("SteamOpenId");
+    return new SteamOpenIdValidator(
+        httpClient,
+        sp.GetRequiredService<IAuthOneTimeTokenRepository>(),
+        sp.GetRequiredService<IOptions<SteamOpenIdOptions>>());
+});
 builder.Services.AddSingleton<IRabbitMqConnectionFactory, RabbitMqConnectionFactory>();
 builder.Services.AddSingleton<ISteamSyncClient, SteamSyncClient>();
 
@@ -143,9 +158,30 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     return;
                 }
 
-                var users = context.HttpContext.RequestServices.GetRequiredService<IRepository<User>>();
-                var user = await users.FirstOrDefaultAsync(u => u.Id == userId, trackChanges: false);
-                if (user is null || user.TokenVersion != tokenVersion)
+                var cache = context.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
+                var cacheKey = $"token_version:{userId}";
+                if (!cache.TryGetValue(cacheKey, out int cachedVersion))
+                {
+                    var auth = context.HttpContext.RequestServices.GetRequiredService<IAuthenticationService>();
+                    var version = await auth.GetTokenVersionAsync(userId);
+                    if (version is null)
+                    {
+                        context.Fail("Token has been revoked.");
+                        return;
+                    }
+
+                    cachedVersion = version.Value;
+                    cache.Set(
+                        cacheKey,
+                        cachedVersion,
+                        new MemoryCacheEntryOptions
+                        {
+                            AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(45),
+                            Size = 1
+                        });
+                }
+
+                if (cachedVersion != tokenVersion)
                 {
                     context.Fail("Token has been revoked.");
                 }
@@ -160,7 +196,7 @@ builder.Services.AddRateLimiter(options =>
     options.AddFixedWindowLimiter("auth", limiter =>
     {
         limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.PermitLimit = 30;
+        limiter.PermitLimit = 20;
         limiter.QueueLimit = 0;
     });
     options.AddFixedWindowLimiter("steam", limiter =>
@@ -207,6 +243,7 @@ catch (Exception ex) when (ex is Npgsql.NpgsqlException or InvalidOperationExcep
 }
 
 app.UseForwardedHeaders();
+app.UseExceptionHandler();
 
 app.UseDefaultFiles();
 app.MapStaticAssets();

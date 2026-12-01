@@ -43,19 +43,10 @@ public class UsersAchievementsController : ApiControllerBase
         }
     }
 
+    [Authorize(Roles = "admin")]
     [HttpPost]
     public async Task<ActionResult<UsersAchievementDto>> Create(CreateUsersAchievementRequest request, CancellationToken cancellationToken)
     {
-        if (ResolveUserId() is not int userId)
-        {
-            return Unauthorized();
-        }
-
-        if (!IsAdmin())
-        {
-            request.UserId = userId;
-        }
-
         try
         {
             var created = await _usersAchievements.CreateAsync(request, cancellationToken);
@@ -67,22 +58,12 @@ public class UsersAchievementsController : ApiControllerBase
         }
     }
 
+    [Authorize(Roles = "admin")]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<UsersAchievementDto>> Update(int id, UpdateUsersAchievementRequest request, CancellationToken cancellationToken)
     {
         try
         {
-            var existing = await _usersAchievements.GetByIdAsync(id, cancellationToken);
-            if (ForbidUnlessSelfOrAdmin(existing.UserId) is { } denied)
-            {
-                return denied;
-            }
-
-            if (!IsAdmin())
-            {
-                request.UserId = existing.UserId;
-            }
-
             return Ok(await _usersAchievements.UpdateAsync(id, request, cancellationToken));
         }
         catch (Exception ex)

@@ -147,12 +147,12 @@
                         v-model="code"
                         type="text"
                         inputmode="numeric"
-                        maxlength="6"
+                        maxlength="8"
                         class="form-control"
                         :disabled="loading || emailVerified"
                         autocomplete="one-time-code"
                     />
-                    <div class="form-text">Enter the 6-digit code sent to your email.</div>
+                    <div class="form-text">Enter the 8-digit code sent to your email.</div>
                 </div>
 
                 <div v-if="formError" class="alert alert-danger py-2" role="alert">

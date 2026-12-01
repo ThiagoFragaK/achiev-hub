@@ -22,6 +22,20 @@ public class SecurityHeadersMiddlewareTests
         Assert.Contains("object-src 'none'", context.Response.Headers["Content-Security-Policy"].ToString());
     }
 
+    [Fact]
+    public async Task Sets_no_store_on_api_paths_without_authentication()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/games";
+        var middleware = new SecurityHeadersMiddleware(
+            _ => Task.CompletedTask,
+            new FakeEnv { EnvironmentName = Environments.Development });
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal("no-store", context.Response.Headers["Cache-Control"]);
+    }
+
     private sealed class FakeEnv : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = Environments.Production;

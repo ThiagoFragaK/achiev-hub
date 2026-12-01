@@ -7,9 +7,9 @@ public class DbSeederBehaviorTests
     [Fact]
     public void SeedPassword_is_only_for_development_bootstrap()
     {
-        // Documents intended invariant: production SeedAsync returns before touching passwords.
-        // Full EF migration tests are integration-scoped; this guards the public contract.
-        Assert.False(string.IsNullOrWhiteSpace(DbSeeder.SeedPassword));
+        // Seed password stays empty in source — use OpenID/register locally; never ship a bootstrap secret.
+        // Production SeedAsync still returns before touching passwords (Development gate below).
+        Assert.True(string.IsNullOrWhiteSpace(DbSeeder.SeedPassword));
         var source = File.ReadAllText(
             Path.Combine(
                 FindRepoRoot(),
