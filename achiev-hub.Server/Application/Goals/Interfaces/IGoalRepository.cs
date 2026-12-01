@@ -52,6 +52,16 @@ public interface IGoalRepository
         int userId,
         CancellationToken cancellationToken = default);
 
+    Task<ActiveGoalSummary?> GetActiveGoalSummaryAsync(
+        int userId,
+        int gameId,
+        CancellationToken cancellationToken = default);
+
+    Task<ActiveGoalAchievementMembership?> GetActiveGoalMembershipAsync(
+        int userId,
+        int achievementId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DateTimeOffset>> GetCompletedDatesSinceAsync(
         int userId,
         DateTimeOffset since,
@@ -73,4 +83,16 @@ public sealed class GoalFilterGameRow
 {
     public string GameSteamId { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+}
+
+public sealed class ActiveGoalSummary
+{
+    public int GoalId { get; set; }
+    public int AchievementCount { get; set; }
+}
+
+public sealed class ActiveGoalAchievementMembership
+{
+    public int GoalId { get; set; }
+    public GoalAchievementStatus Status { get; set; }
 }

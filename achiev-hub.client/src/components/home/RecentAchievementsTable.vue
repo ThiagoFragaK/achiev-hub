@@ -17,7 +17,15 @@
                     height="35"
                     class="rounded"
                 >
-                {{ data.row.name }}
+                <button
+                    v-if="achievementIdOf(data.row)"
+                    type="button"
+                    class="btn btn-link p-0 text-start text-decoration-none fw-medium align-baseline"
+                    @click.stop="openAchievement(data.row)"
+                >
+                    {{ data.row.name }}
+                </button>
+                <span v-else>{{ data.row.name }}</span>
             </div>
         </template>
         <template #cell-gameName="{ data }">
@@ -39,12 +47,14 @@
             {{ data.row.unlocked || '-' }}
         </template>
     </TableComponent>
+    <AchievementDetailModal ref="achievementDetailModal" />
 </template>
 
 <script>
 import { formatGlobalPercentage, globalPercentageColorClass } from '@/lib/globalPercentage'
 import { getRecentAchievements } from '@/services/gamesService'
 import TableComponent from '@/components/global/TableComponent.vue'
+import AchievementDetailModal from '@/components/achievements/AchievementDetailModal.vue'
 import {
     applyPagedResult,
     createPagination,
@@ -55,6 +65,7 @@ export default {
     name: 'RecentAchievementsTable',
     components: {
         TableComponent,
+        AchievementDetailModal,
     },
     data() {
         return {
@@ -75,6 +86,16 @@ export default {
     methods: {
         formatGlobalPercentage,
         globalPercentageColorClass,
+        achievementIdOf(row) {
+            const id = Number(row?.achievementId ?? row?.id)
+            return Number.isFinite(id) && id > 0 ? id : null
+        },
+        openAchievement(row) {
+            const id = this.achievementIdOf(row)
+            if (id) {
+                this.$refs.achievementDetailModal?.open(id)
+            }
+        },
         async onPageChange(page) {
             this.table.pagination.currentPage = page
             await this.loadRecentAchievements()

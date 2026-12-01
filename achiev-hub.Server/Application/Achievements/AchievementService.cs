@@ -1,19 +1,31 @@
 using achiev_hub.Server.Application.Achievements.Interfaces;
 using achiev_hub.Server.Application.Common;
 using achiev_hub.Server.Application.Common.Interfaces;
+using achiev_hub.Server.Application.Goals.Interfaces;
+using achiev_hub.Server.Application.Users.Interfaces;
 using achiev_hub.Server.Domain.Entities;
 
 namespace achiev_hub.Server.Application.Achievements;
 
 public class AchievementService : IAchievementService
 {
+    private static readonly TimeZoneInfo DateTimeZone = TimeZoneInfo.Local;
+
     private readonly IRepository<Achievement> _achievements;
     private readonly IRepository<Game> _games;
+    private readonly IUsersAchievementRepository _usersAchievements;
+    private readonly IGoalRepository _goals;
 
-    public AchievementService(IRepository<Achievement> achievements, IRepository<Game> games)
+    public AchievementService(
+        IRepository<Achievement> achievements,
+        IRepository<Game> games,
+        IUsersAchievementRepository usersAchievements,
+        IGoalRepository goals)
     {
         _achievements = achievements;
         _games = games;
+        _usersAchievements = usersAchievements;
+        _goals = goals;
     }
 
     public async Task<IReadOnlyList<AchievementRecordDto>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -25,6 +37,54 @@ public class AchievementService : IAchievementService
     public async Task<AchievementRecordDto> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
         return Map(await GetRequiredAsync(id, cancellationToken));
+    }
+
+    public async Task<AchievementDetailsDto> GetDetailsForUserAsync(
+        int userId,
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        var achievement = await GetRequiredAsync(id, cancellationToken);
+        var game = await _games.GetByIdAsync(achievement.GameId, cancellationToken)
+            ?? throw new NotFoundException($"Game {achievement.GameId} was not found.");
+
+        var unlock = await _usersAchievements.GetByUserAndAchievementAsync(
+            userId,
+            id,
+            cancellationToken);
+        var unlocked = unlock != null;
+        var activeGoal = await _goals.GetActiveGoalSummaryAsync(userId, achievement.GameId, cancellationToken);
+        var membership = activeGoal is not null
+            ? await _goals.GetActiveGoalMembershipAsync(userId, id, cancellationToken)
+            : null;
+
+        var iconHash = unlocked ? achievement.ImageUrlUnlock : achievement.ImageUrlLock;
+        var appId = int.TryParse(game.GameSteamId, out var parsed) ? parsed : 0;
+
+        var description = achievement.Description;
+        if (string.IsNullOrWhiteSpace(description) && !unlocked)
+        {
+            description = "Secret achievement: without description";
+        }
+
+        return new AchievementDetailsDto
+        {
+            Id = achievement.Id,
+            Name = achievement.Name,
+            Description = description,
+            Icon = SteamMediaUrls.AppIconUrl(game.GameSteamId, iconHash),
+            GlobalPercentage = achievement.GlobalPercentage,
+            Unlocked = unlocked,
+            UnlockedAt = unlock?.UnlockDate is DateTime unlockUtc
+                ? FormatDateTimeFromUtc(unlockUtc)
+                : null,
+            AppId = appId,
+            GameName = game.Name,
+            InActiveGoal = membership != null,
+            ActiveGoalId = activeGoal?.GoalId,
+            ActiveGoalAchievementCount = activeGoal?.AchievementCount ?? 0,
+            GoalAchievementStatus = membership?.Status
+        };
     }
 
     public async Task<AchievementRecordDto> CreateAsync(CreateAchievementRequest request, CancellationToken cancellationToken = default)
@@ -99,4 +159,12 @@ public class AchievementService : IAchievementService
         ImageUrlUnlock = achievement.ImageUrlUnlock,
         GlobalPercentage = achievement.GlobalPercentage
     };
+
+    private static string FormatDateTimeFromUtc(DateTime storedUtc)
+    {
+        var utc = storedUtc.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(storedUtc, DateTimeKind.Utc)
+            : storedUtc.ToUniversalTime();
+        return TimeZoneInfo.ConvertTimeFromUtc(utc, DateTimeZone).ToString("dd/MM/yyyy HH:mm:ss");
+    }
 }

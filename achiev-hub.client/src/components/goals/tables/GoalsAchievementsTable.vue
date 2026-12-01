@@ -45,7 +45,15 @@
                         height="20"
                         class="rounded"
                     />
-                    {{ data.row.name }}
+                    <button
+                        v-if="achievementIdOf(data.row)"
+                        type="button"
+                        class="btn btn-link p-0 text-start text-decoration-none fw-medium align-baseline"
+                        @click.stop="openAchievement(data.row)"
+                    >
+                        {{ data.row.name }}
+                    </button>
+                    <span v-else>{{ data.row.name }}</span>
                 </div>
             </template>
             <template #cell-description="{ data }">
@@ -57,6 +65,7 @@
                 </span>
             </template>
         </TableComponent>
+        <AchievementDetailModal ref="achievementDetailModal" />
     </div>
 </template>
 
@@ -66,6 +75,7 @@ import { formatGlobalPercentage, globalPercentageColorClass } from '@/lib/global
 import { getAchievements as fetchAchievements } from '@/services/gamesService'
 import TableComponent from '@/components/global/TableComponent.vue'
 import LucideIcon from '@/components/global/LucideIcon.vue'
+import AchievementDetailModal from '@/components/achievements/AchievementDetailModal.vue'
 import {
     applyPagedResult,
     createPagination,
@@ -76,7 +86,8 @@ export default {
     name: 'GoalsAchievementsTable',
     components: {
         TableComponent,
-        LucideIcon
+        LucideIcon,
+        AchievementDetailModal
     },
     props: {
         gameId: {
@@ -127,6 +138,16 @@ export default {
     methods: {
         formatGlobalPercentage,
         globalPercentageColorClass,
+        achievementIdOf(row) {
+            const id = Number(row?.id ?? row?.achievementId)
+            return Number.isFinite(id) && id > 0 ? id : null
+        },
+        openAchievement(row) {
+            const id = this.achievementIdOf(row)
+            if (id) {
+                this.$refs.achievementDetailModal?.open(id)
+            }
+        },
         clearAccumulatedSelection() {
             this.selectedById = {}
             this.$emit('selectedRows', [])

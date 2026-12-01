@@ -20,7 +20,15 @@
                     height="20"
                     class="rounded"
                 >
-                {{ data.row.name }}
+                <button
+                    v-if="achievementIdOf(data.row)"
+                    type="button"
+                    class="btn btn-link p-0 text-start text-decoration-none fw-medium align-baseline"
+                    @click.stop="openAchievement(data.row)"
+                >
+                    {{ data.row.name }}
+                </button>
+                <span v-else>{{ data.row.name }}</span>
             </div>
         </template>
         <template #cell-description="{ data }">
@@ -35,6 +43,11 @@
             {{ data.row.unlocked || '-' }}
         </template>
     </TableComponent>
+    <AchievementDetailModal
+        ref="achievementDetailModal"
+        @attached="$emit('attached', $event)"
+        @detached="$emit('detached', $event)"
+    />
 </template>
 
 <script>
@@ -42,6 +55,7 @@ import { getSessionSteamId } from '@/lib/steam'
 import { formatGlobalPercentage, globalPercentageColorClass } from '@/lib/globalPercentage'
 import { getAchievements as fetchAchievements } from '@/services/gamesService'
 import TableComponent from '@/components/global/TableComponent.vue'
+import AchievementDetailModal from '@/components/achievements/AchievementDetailModal.vue'
 import {
     applyPagedResult,
     createPagination,
@@ -51,7 +65,8 @@ import {
 export default {
     name: 'GamesAchievementsTable',
     components: {
-        TableComponent
+        TableComponent,
+        AchievementDetailModal
     },
     props: {
         gameId: {
@@ -71,7 +86,7 @@ export default {
             default: () => []
         }
     },
-    emits: ['selectedRows'],
+    emits: ['selectedRows', 'attached', 'detached'],
     data() {
         return {
             isLoading: false,
@@ -105,6 +120,16 @@ export default {
     methods: {
         formatGlobalPercentage,
         globalPercentageColorClass,
+        achievementIdOf(row) {
+            const id = Number(row?.id ?? row?.achievementId)
+            return Number.isFinite(id) && id > 0 ? id : null
+        },
+        openAchievement(row) {
+            const id = this.achievementIdOf(row)
+            if (id) {
+                this.$refs.achievementDetailModal?.open(id)
+            }
+        },
         cleanSelection() {
             this.$refs.table?.cleanSelection?.()
             this.$emit('selectedRows', [])

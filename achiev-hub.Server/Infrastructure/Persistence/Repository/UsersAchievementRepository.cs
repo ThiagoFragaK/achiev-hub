@@ -95,6 +95,18 @@ public class UsersAchievementRepository : IUsersAchievementRepository
             .ToDictionaryAsync(ua => ua.AchievementId, ua => ua.UnlockDate, cancellationToken);
     }
 
+    public Task<UsersAchievement?> GetByUserAndAchievementAsync(
+        int userId,
+        int achievementId,
+        CancellationToken cancellationToken = default)
+    {
+        return _db.UsersAchievements
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                ua => ua.UserId == userId && ua.AchievementId == achievementId,
+                cancellationToken);
+    }
+
     public async Task<IReadOnlySet<int>> GetUnlockedAchievementIdsAsync(
         int userId,
         int gameId,
@@ -169,6 +181,7 @@ public class UsersAchievementRepository : IUsersAchievementRepository
             .Take(take)
             .Select(ua => new RecentAchievementRow
             {
+                AchievementId = ua.AchievementId,
                 AchievementName = ua.Achievement.Name,
                 Description = ua.Achievement.Description,
                 ImageUrlUnlock = ua.Achievement.ImageUrlUnlock,

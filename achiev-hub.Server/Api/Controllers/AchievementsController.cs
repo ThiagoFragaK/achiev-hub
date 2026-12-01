@@ -36,6 +36,24 @@ public class AchievementsController : ApiControllerBase
         }
     }
 
+    [HttpGet("{id:int}/details")]
+    public async Task<ActionResult<AchievementDetailsDto>> GetDetails(int id, CancellationToken cancellationToken)
+    {
+        if (ResolveUserId() is not int userId)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            return Ok(await _achievements.GetDetailsForUserAsync(userId, id, cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            return HandleException(ex);
+        }
+    }
+
     [Authorize(Roles = "admin")]
     [HttpPost]
     public async Task<ActionResult<AchievementRecordDto>> Create(CreateAchievementRequest request, CancellationToken cancellationToken)

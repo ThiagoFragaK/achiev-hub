@@ -57,6 +57,12 @@ export function attachGoalAchievements(id, achievementIds) {
     })
 }
 
+export function detachGoalAchievement(id, achievementId) {
+    return deleteJson(
+        `/api/goals/${encodeURIComponent(String(id))}/achievements/${encodeURIComponent(String(achievementId))}`
+    )
+}
+
 export function getGoalAchievements(id) {
     return getJson(`/api/goals/${encodeURIComponent(String(id))}/achievements`)
 }

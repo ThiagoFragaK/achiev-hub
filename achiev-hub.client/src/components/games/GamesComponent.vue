@@ -113,6 +113,28 @@
                         @selectedRows="onSelectedRows"
                     />
                 </div>
+
+                <GamesFilters
+                    ref="filters"
+                    v-model="filters"
+                    collapse-id="game-achievement-filters"
+                    @apply-filters="applyFilters"
+                />
+
+                <p v-if="syncError" class="text-danger small">{{ syncError }}</p>
+                <p v-if="attachError" class="text-danger small">{{ attachError }}</p>
+
+                <GamesAchievementsTable
+                    ref="achievementsTable"
+                    :gameId="gameId"
+                    :filters="appliedFilters"
+                    :hasSelection="canAttachSelection"
+                    :excludeIds="goalAchievementIds"
+                    :key="tableKey"
+                    @selectedRows="onSelectedRows"
+                    @attached="onAchievementAttached"
+                    @detached="onAchievementAttached"
+                />
             </div>
         </div>
     </AppShell>
@@ -238,6 +260,11 @@ export default {
         },
         onSelectedRows(rows) {
             this.selectedRows = rows || []
+        },
+        async onAchievementAttached() {
+            await this.loadActiveGoal()
+            // Reload in place — remounting while the detail modal is open leaves body scroll locked.
+            await this.$refs.achievementsTable?.getAchievements?.()
         },
         async loadActiveGoal() {
             this.goalChecked = false

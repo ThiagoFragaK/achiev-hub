@@ -87,7 +87,15 @@
                                     class="rounded"
                                 />
                                 <div>
-                                    <div class="fw-medium">{{ row.name }}</div>
+                                    <button
+                                        v-if="row.achievementId"
+                                        type="button"
+                                        class="btn btn-link p-0 text-start text-decoration-none fw-medium align-baseline"
+                                        @click.stop="openAchievement(row.achievementId)"
+                                    >
+                                        {{ row.name }}
+                                    </button>
+                                    <div v-else class="fw-medium">{{ row.name }}</div>
                                     <div v-if="row.description" class="small text-secondary">
                                         {{ row.description }}
                                     </div>
@@ -156,10 +164,16 @@
             </div>
         </template>
     </ModalComponent>
+    <AchievementDetailModal
+        ref="achievementDetailModal"
+        @attached="onGoalMembershipChanged"
+        @detached="onGoalMembershipChanged"
+    />
 </template>
 
 <script>
 import ModalComponent from '@/components/global/ModalComponent.vue'
+import AchievementDetailModal from '@/components/achievements/AchievementDetailModal.vue'
 import { formatGlobalPercentage, globalPercentageColorClass } from '@/lib/globalPercentage'
 import { getGoalAchievements, replaceGoalAchievements } from '@/services/goalsService'
 import { getGameProgress } from '@/services/statsService'
@@ -178,7 +192,8 @@ function roundPercent(value) {
 export default {
     name: 'GoalAchievementsModal',
     components: {
-        ModalComponent
+        ModalComponent,
+        AchievementDetailModal
     },
     emits: ['saved'],
     data() {
@@ -234,6 +249,16 @@ export default {
         formatPercentage,
         formatGlobalPercentage,
         globalPercentageColorClass,
+        openAchievement(achievementId) {
+            const id = Number(achievementId)
+            if (Number.isFinite(id) && id > 0) {
+                this.$refs.achievementDetailModal?.open(id)
+            }
+        },
+        async onGoalMembershipChanged() {
+            await this.load()
+            this.$emit('saved')
+        },
         statusLabel(row) {
             if (row.unlocked || row.status === 1 || row.status === 'Completed') {
                 return 'Completed'

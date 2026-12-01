@@ -245,6 +245,45 @@ public class GoalService : IGoalService
         return await GetByIdAsync(userId, id, cancellationToken);
     }
 
+    public async Task<GoalDto> DetachAchievementAsync(
+        int userId,
+        int id,
+        int achievementId,
+        CancellationToken cancellationToken = default)
+    {
+        var goal = await GetOwnedGoalAsync(userId, id, track: true, cancellationToken);
+        if (goal.Status != GoalStatus.Active)
+        {
+            throw new ConflictException("Achievements can only be removed from an active goal.");
+        }
+
+        if (goal.GoalAchievements.Count <= 1)
+        {
+            throw new BadRequestException("A goal must keep at least one achievement.");
+        }
+
+        var row = goal.GoalAchievements.FirstOrDefault(ga => ga.AchievementId == achievementId)
+            ?? throw new NotFoundException($"Achievement {achievementId} is not on this goal.");
+
+        goal.GoalAchievements.Remove(row);
+        _goals.RemoveGoalAchievement(row);
+
+        var (unlocked, total) = await GetUserAchievementCountsAsync(userId, goal.GameId, cancellationToken);
+        var currentPercent = total > 0
+            ? Math.Round(unlocked / (decimal)total * 100m, 2)
+            : await GetUserPercentageAsync(userId, goal.GameId, cancellationToken);
+
+        goal.PercentageGoal = DerivePercentageGoal(
+            unlocked,
+            goal.GoalAchievements.Count,
+            total,
+            currentPercent);
+
+        await RefreshGoalEntityAsync(goal, currentPercent, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return await GetByIdAsync(userId, id, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<GoalAchievementDetailDto>> GetAchievementsAsync(
         int userId,
         int id,
