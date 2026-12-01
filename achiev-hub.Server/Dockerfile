@@ -3,6 +3,10 @@ USER $APP_UID
 WORKDIR /app
 EXPOSE 8080
 EXPOSE 8081
+# Workstation GC + heap cap for small multi-vCPU containers (e.g. Railway 2 GB).
+ENV DOTNET_gcServer=0 \
+    DOTNET_GCHeapHardLimitPercent=60 \
+    DOTNET_GCConserveMemory=5
 
 
 # Esta fase é usada para compilar o projeto de serviço

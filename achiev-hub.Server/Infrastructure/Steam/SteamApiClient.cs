@@ -13,6 +13,7 @@ public class SteamApiClient : ISteamApiClient
 {
     private const string SteamApiBaseUrl = "https://api.steampowered.com";
     private const string StoreApiBaseUrl = "https://store.steampowered.com/api";
+    private const long MaxSteamResponseBytes = 16 * 1024 * 1024;
 
     private readonly HttpClient _httpClient;
     private readonly ILogger<SteamApiClient> _logger;
@@ -360,10 +361,26 @@ public class SteamApiClient : ISteamApiClient
             return null;
         }
 
+        if (response.Content.Headers.ContentLength is long contentLength
+            && contentLength > MaxSteamResponseBytes)
+        {
+            _logger.LogWarning(
+                "Steam response Content-Length {ContentLength} exceeds {MaxBytes} byte limit",
+                contentLength,
+                MaxSteamResponseBytes);
+            return null;
+        }
+
         try
         {
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            await using var limited = new MaxBytesReadStream(stream, MaxSteamResponseBytes);
+            return await JsonDocument.ParseAsync(limited, cancellationToken: cancellationToken);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("maximum allowed size", StringComparison.Ordinal))
+        {
+            _logger.LogWarning(ex, "Steam response exceeded {MaxBytes} byte limit", MaxSteamResponseBytes);
+            return null;
         }
         catch (JsonException ex)
         {
