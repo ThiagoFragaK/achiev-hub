@@ -258,5 +258,28 @@ public class SteamOpenIdValidatorTests
                 }
             }
         }
+
+        public Task<int> PurgeExpiredAsync(CancellationToken cancellationToken = default)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var removed = 0;
+            foreach (var key in _store.Keys)
+            {
+                if (!_store.TryGetValue(key, out var entry))
+                {
+                    continue;
+                }
+
+                if (entry.ExpiresAt < now || entry.ConsumedAt is not null)
+                {
+                    if (_store.TryRemove(key, out _))
+                    {
+                        removed++;
+                    }
+                }
+            }
+
+            return Task.FromResult(removed);
+        }
     }
 }

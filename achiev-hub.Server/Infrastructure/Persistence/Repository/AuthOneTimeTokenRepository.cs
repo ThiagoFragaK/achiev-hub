@@ -89,6 +89,14 @@ public sealed class AuthOneTimeTokenRepository : IAuthOneTimeTokenRepository
         return (true, token.Payload);
     }
 
+    public Task<int> PurgeExpiredAsync(CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return _db.AuthOneTimeTokens
+            .Where(t => t.ExpiresAt < now || t.ConsumedAt != null)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
     private void DetachAddedTokens()
     {
         foreach (var entry in _db.ChangeTracker.Entries<AuthOneTimeToken>()

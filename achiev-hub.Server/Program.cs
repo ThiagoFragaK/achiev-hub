@@ -34,6 +34,7 @@ using achiev_hub.Server.Infrastructure.Security;
 using achiev_hub.Server.Infrastructure.Startup;
 using achiev_hub.Server.Infrastructure.Startup.Interfaces;
 using achiev_hub.Server.Infrastructure.Steam;
+using achiev_hub.Server.Infrastructure.Workers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
@@ -83,6 +84,7 @@ builder.Services.AddSingleton<IStartupHealthCheck, DatabaseHealthCheck>();
 builder.Services.AddSingleton<IStartupHealthCheck, RabbitMqHealthCheck>();
 builder.Services.AddSingleton<IStartupTask, RabbitMqTopologyInitializer>();
 builder.Services.AddSingleton<StartupOrchestrator>();
+builder.Services.AddHostedService<AuthDataPurgeWorker>();
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));

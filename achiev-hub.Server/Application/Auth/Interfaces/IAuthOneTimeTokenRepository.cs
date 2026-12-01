@@ -24,4 +24,7 @@ public interface IAuthOneTimeTokenRepository
         string purpose,
         string key,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes expired and already-consumed one-time tokens. Returns rows removed.</summary>
+    Task<int> PurgeExpiredAsync(CancellationToken cancellationToken = default);
 }
