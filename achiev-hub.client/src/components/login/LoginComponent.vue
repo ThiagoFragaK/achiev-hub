@@ -39,7 +39,7 @@
                     </div>
                 </div>
 
-                <div class="mb-4">
+                <div class="mb-2">
                     <label class="form-label fw-semibold" for="password"> Password </label>
                     <input
                         id="password"
@@ -51,6 +51,16 @@
                         :class="{ 'is-invalid': !!loginError }"
                         :disabled="isLoading || isLoadingSteam"
                     />
+                </div>
+
+                <div class="mb-4 text-end">
+                    <RouterLink
+                        :to="{ name: 'forgot-password' }"
+                        class="small"
+                        :class="{ 'pe-none text-secondary': isLoading || isLoadingSteam }"
+                    >
+                        Forgot password?
+                    </RouterLink>
                 </div>
 
                 <div v-if="loginError" class="alert alert-danger py-2" role="alert">
@@ -134,6 +144,9 @@ export default {
     async mounted() {
         if (this.$route.query.ready === '1') {
             this.readyMessage = 'Your library is ready. You can log in now.'
+        }
+        if (this.$route.query.reset === '1') {
+            this.readyMessage = 'Password updated. You can log in with your new password.'
         }
         if (typeof this.$route.query.steamId === 'string') {
             this.steamId = this.$route.query.steamId

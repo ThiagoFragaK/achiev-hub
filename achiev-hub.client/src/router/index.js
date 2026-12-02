@@ -5,6 +5,7 @@ import Games from '@/pages/Games.vue'
 import Home from '@/pages/Home.vue'
 import Login from '@/pages/Login.vue'
 import MyGames from '@/pages/MyGames.vue'
+import ForgotPassword from '@/pages/ForgotPassword.vue'
 import Register from '@/pages/Register.vue'
 import Stats from '@/pages/Stats.vue'
 import Steam from '@/pages/Steam.vue'
@@ -25,6 +26,12 @@ const router = createRouter({
             path: '/register',
             name: 'register',
             component: Register,
+            meta: { public: true }
+        },
+        {
+            path: '/forgot-password',
+            name: 'forgot-password',
+            component: ForgotPassword,
             meta: { public: true }
         },
         {

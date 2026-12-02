@@ -45,6 +45,23 @@ export async function confirmCode(email, code) {
     return postJson('/api/register/confirm-code', { email, code })
 }
 
+export async function sendPasswordResetCode(email, steamId) {
+    return postJson('/api/password-reset/send-code', { email, steamId })
+}
+
+export async function confirmPasswordResetCode(email, steamId, code) {
+    return postJson('/api/password-reset/confirm-code', { email, steamId, code })
+}
+
+export async function resetPassword({ steamId, email, password, passwordResetToken }) {
+    return postJson('/api/password-reset/reset', {
+        steamId,
+        email,
+        password,
+        passwordResetToken
+    })
+}
+
 export async function register({ steamId, email, password, emailVerifiedToken }) {
     const response = await postJson('/api/register', {
         steamId,

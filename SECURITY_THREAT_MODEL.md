@@ -24,6 +24,9 @@
 | POST | `/api/register/send-verification` | anon + rate limit | ZeroBounce gate + Postmark email code |
 | POST | `/api/register/confirm-code` | anon | |
 | POST | `/api/register` | anon + rate limit | Creates user + enqueues FirstSync |
+| POST | `/api/password-reset/send-code` | anon + rate limit | Steam+email match; ZeroBounce + Postmark OTP |
+| POST | `/api/password-reset/confirm-code` | anon + rate limit | Issues single-use reset token |
+| POST | `/api/password-reset/reset` | anon + rate limit | Sets new password; bumps `TokenVersion` |
 | GET | `/api/steam/players/{steamId}` | auth | Steam ID bound to session |
 | GET | `/api/steam/games…` | auth + rate limit `steam` | Library / recent / achievements; Steam ID bound |
 | POST | `/api/steam/games/{appId}/sync-achievements` | auth | Manual sync + cooldown / daily limits |
@@ -128,7 +131,7 @@ flowchart TB
 
 | Asset | Stored where | Retention (as-built) | Who accesses |
 |-------|--------------|----------------------|--------------|
-| Email | `users.Email`, `email_verifications` | Indefinite until account delete | API, DB admins, Postmark / ZeroBounce (transient) |
+| Email | `users.Email`, `email_verifications`, `password_resets` | Indefinite until account delete / purge | API, DB admins, Postmark / ZeroBounce (transient) |
 | Password hash (BCrypt) | `users.Password` | Same | API only |
 | SteamID64 | `users.SteamId`, JWT claim, jobs | Same | API, worker, Steam API calls |
 | Role / Status / TokenVersion | DB + JWT | Same | API (`TokenVersion` cached ~45s in memory) |
@@ -184,7 +187,8 @@ No CPF/government IDs. No payment data.
 | Threat | Priority | Notes |
 |--------|----------|-------|
 | Phishing for Steam password | N/A | OpenID or local password only |
-| Email enumeration | Low | Generic success paths on verification send; ZeroBounce rejects junk before send |
+| Email enumeration | Low | Generic success paths on verification / password-reset send; ZeroBounce rejects junk before send |
+| Password-reset abuse | Reduced | Rate limit `auth`; Steam+email must match; OTP lockout; TokenVersion bump on success |
 
 ---
 

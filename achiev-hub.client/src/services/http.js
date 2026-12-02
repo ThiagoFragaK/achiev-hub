@@ -26,6 +26,7 @@ async function request(url, options = {}) {
         response.status === 401 &&
         !url.includes('/api/login') &&
         !url.includes('/api/register') &&
+        !url.includes('/api/password-reset') &&
         !url.includes('/api/auth/steam/exchange') &&
         !url.includes('/api/me')
     ) {

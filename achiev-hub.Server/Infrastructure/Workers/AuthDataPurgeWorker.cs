@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace achiev_hub.Server.Infrastructure.Workers;
 
 /// <summary>
-/// Periodically removes expired/consumed auth one-time tokens and stale email verification rows
-/// so those tables do not grow without bound.
+/// Periodically removes expired/consumed auth one-time tokens and stale email verification /
+/// password-reset rows so those tables do not grow without bound.
 /// </summary>
 public sealed class AuthDataPurgeWorker : BackgroundService
 {
@@ -74,12 +74,19 @@ public sealed class AuthDataPurgeWorker : BackgroundService
                 || (v.ConsumeTokenExpiresAt != null && v.ConsumeTokenExpiresAt < now))
             .ExecuteDeleteAsync(cancellationToken);
 
-        if (tokensRemoved > 0 || verificationsRemoved > 0)
+        var passwordResetsRemoved = await db.PasswordResets
+            .Where(r =>
+                (r.VerifiedAt == null && r.ExpiresAt < now)
+                || (r.ConsumeTokenExpiresAt != null && r.ConsumeTokenExpiresAt < now))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        if (tokensRemoved > 0 || verificationsRemoved > 0 || passwordResetsRemoved > 0)
         {
             _logger.LogInformation(
-                "Auth data purge removed {TokenCount} one-time tokens and {VerificationCount} email verifications",
+                "Auth data purge removed {TokenCount} one-time tokens, {VerificationCount} email verifications, and {PasswordResetCount} password resets",
                 tokensRemoved,
-                verificationsRemoved);
+                verificationsRemoved,
+                passwordResetsRemoved);
         }
         else
         {
