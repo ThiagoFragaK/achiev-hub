@@ -21,9 +21,12 @@
 | POST | `/api/auth/steam/exchange` | anon | Code → cookie |
 | POST | `/api/register/validate-steam` | anon + rate limit | Steam `GetPlayerSummaries` |
 | GET | `/api/register/status?steamId=` | anon | Sync/provisioning status |
-| POST | `/api/register/send-verification` | anon + rate limit | SendGrid email code |
+| POST | `/api/register/send-verification` | anon + rate limit | ZeroBounce gate + Postmark email code |
 | POST | `/api/register/confirm-code` | anon | |
 | POST | `/api/register` | anon + rate limit | Creates user + enqueues FirstSync |
+| POST | `/api/password-reset/send-code` | anon + rate limit | Steam+email match; ZeroBounce + Postmark OTP |
+| POST | `/api/password-reset/confirm-code` | anon + rate limit | Issues single-use reset token |
+| POST | `/api/password-reset/reset` | anon + rate limit | Sets new password; bumps `TokenVersion` |
 | GET | `/api/steam/players/{steamId}` | auth | Steam ID bound to session |
 | GET | `/api/steam/games…` | auth + rate limit `steam` | Library / recent / achievements; Steam ID bound |
 | POST | `/api/steam/games/{appId}/sync-achievements` | auth | Manual sync + cooldown / daily limits |
@@ -67,7 +70,8 @@ Domain exceptions map to ProblemDetails via `IExceptionHandler`. No guest JWT. N
 | Steam Web API (`api.steampowered.com`) | outbound | Publisher Web API key |
 | Steam Store (`store.steampowered.com/api`) | outbound | none |
 | Steam CDNs (client images) | browser | none |
-| SendGrid | outbound | API key |
+| Postmark | outbound | Server token |
+| ZeroBounce | outbound | API key |
 | PostgreSQL | bi-dir | connection string |
 | RabbitMQ | bi-dir | username/password |
 
@@ -95,7 +99,8 @@ flowchart TB
   subgraph external [Third parties]
     SteamApi["Steam Web API"]
     SteamOid["Steam OpenID"]
-    SendGrid["SendGrid"]
+    Postmark["Postmark"]
+    ZeroBounce["ZeroBounce"]
   end
 
   Attacker --> Browser
@@ -109,7 +114,8 @@ flowchart TB
   Worker -->|"HTTPS + API key"| SteamApi
   Browser -->|"OpenID redirect"| SteamOid
   SteamOid -->|"callback"| Api
-  Api -->|"email codes"| SendGrid
+  Api -->|"email validate"| ZeroBounce
+  Api -->|"email codes"| Postmark
 ```
 
 **Trust notes**
@@ -125,7 +131,7 @@ flowchart TB
 
 | Asset | Stored where | Retention (as-built) | Who accesses |
 |-------|--------------|----------------------|--------------|
-| Email | `users.Email`, `email_verifications` | Indefinite until account delete | API, DB admins, SendGrid (transient) |
+| Email | `users.Email`, `email_verifications`, `password_resets` | Indefinite until account delete / purge | API, DB admins, Postmark / ZeroBounce (transient) |
 | Password hash (BCrypt) | `users.Password` | Same | API only |
 | SteamID64 | `users.SteamId`, JWT claim, jobs | Same | API, worker, Steam API calls |
 | Role / Status / TokenVersion | DB + JWT | Same | API (`TokenVersion` cached ~45s in memory) |
@@ -137,7 +143,8 @@ flowchart TB
 | User profile JSON | `localStorage` (`achiev-hub-user`) | Until logout | Browser JS (non-secret) |
 | Steam Web API key | User secrets / env | Until rotated | API + worker |
 | JWT signing key | User secrets / env | Until rotated | API |
-| SendGrid API key | Config / env | Until rotated | API |
+| Postmark server token | Config / env | Until rotated | API |
+| ZeroBounce API key | Config / env | Until rotated | API |
 | DB / RabbitMQ credentials | Config / compose | Until rotated | Hosts |
 
 No CPF/government IDs. No payment data.
@@ -175,12 +182,13 @@ No CPF/government IDs. No payment data.
 | Rate-limit storms | Medium | Worker concurrency throttle + hub cooldowns |
 | Secrets in repo | Mitigated | Keys via user-secrets / `.env` (gitignored); rotate Steam + JWT after exposure |
 
-### Steam / SendGrid
+### Steam / Postmark / ZeroBounce
 
 | Threat | Priority | Notes |
 |--------|----------|-------|
 | Phishing for Steam password | N/A | OpenID or local password only |
-| Email enumeration | Low | Generic success paths on verification send |
+| Email enumeration | Low | Generic success paths on verification / password-reset send; ZeroBounce rejects junk before send |
+| Password-reset abuse | Reduced | Rate limit `auth`; Steam+email must match; OTP lockout; TokenVersion bump on success |
 
 ---
 
@@ -192,7 +200,8 @@ No CPF/government IDs. No payment data.
 | JWT signing key | User secrets / env `Jwt__Key` | 32+ random bytes; rotate invalidates sessions |
 | Postgres password | Env / compose | No production defaults in tracked config |
 | RabbitMQ | Env / compose | Keep management UI off public internet |
-| SendGrid | Env | Optional when email verification disabled |
+| Postmark | Env | Optional when email verification disabled |
+| ZeroBounce | Env | Required when sending registration OTP |
 | Seed passwords | Dev only | `DbSeeder` Development-only |
 
 **Frontend env:** no `VITE_*` secrets.  

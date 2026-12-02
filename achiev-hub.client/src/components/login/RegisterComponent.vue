@@ -40,7 +40,7 @@
                 </button>
             </div>
 
-            <form v-else @submit.prevent>
+            <form v-else @submit.prevent="onFormSubmit">
                 <div class="mb-3">
                     <label class="form-label fw-semibold" for="regSteamId">Steam ID</label>
                     <input
@@ -163,7 +163,11 @@
                     {{ formSuccess }}
                 </div>
 
-                <div v-if="bypassEmailVerification" class="alert alert-warning py-2" role="alert">
+                <div
+                    v-if="optionsLoaded && bypassEmailVerification"
+                    class="alert alert-warning py-2"
+                    role="alert"
+                >
                     Development mode: email verification is skipped.
                 </div>
 
@@ -181,7 +185,7 @@
                         v-if="!steamValidated"
                         type="button"
                         class="btn btn-primary"
-                        :disabled="loading"
+                        :disabled="loading || !optionsLoaded"
                         @click="onValidateSteam"
                     >
                         {{ loading ? 'Checking Steam…' : 'Validate Steam ID' }}
@@ -193,6 +197,7 @@
                         class="btn btn-primary"
                         :disabled="
                             loading ||
+                            !optionsLoaded ||
                             emailVerified ||
                             (cooldownSeconds > 0 && !(codeSent && code.trim().length >= 6))
                         "
@@ -213,7 +218,11 @@
                         v-if="steamValidated"
                         type="button"
                         class="btn btn-success"
-                        :disabled="loading || (!bypassEmailVerification && !emailVerified)"
+                        :disabled="
+                            loading ||
+                            !optionsLoaded ||
+                            (!bypassEmailVerification && !emailVerified)
+                        "
                         @click="onRegister"
                     >
                         {{ loading ? 'Registering…' : 'Register' }}
@@ -227,6 +236,7 @@
 <script>
 import {
     confirmCode,
+    getRegistrationOptions,
     register,
     sendVerification,
     validateSteam
@@ -242,7 +252,8 @@ export default {
     },
     data() {
         return {
-            bypassEmailVerification: true,
+            bypassEmailVerification: false,
+            optionsLoaded: false,
             steamId: '',
             email: '',
             password: '',
@@ -278,11 +289,24 @@ export default {
             return !this.bypassEmailVerification && this.emailVerified
         }
     },
+    async mounted() {
+        await this.loadRegistrationOptions()
+    },
     beforeUnmount() {
         this.clearCooldown()
         this.clearPrepareTimer()
     },
     methods: {
+        async loadRegistrationOptions() {
+            try {
+                const options = await getRegistrationOptions()
+                this.bypassEmailVerification = options?.requireEmailVerification === false
+            } catch {
+                this.bypassEmailVerification = false
+            } finally {
+                this.optionsLoaded = true
+            }
+        },
         clearPrepareTimer() {
             if (this.prepareTimer) {
                 clearInterval(this.prepareTimer)
@@ -403,6 +427,9 @@ export default {
                 !this.fieldErrors.confirmPassword
             )
         },
+        onFormSubmit() {
+            // Enter in inputs must not reload the page; buttons drive the flow.
+        },
         onCancel() {
             this.$router.push({ name: 'login' })
         },
@@ -455,7 +482,11 @@ export default {
                     'Verification code sent. Check your email, then enter the code and confirm.'
                 this.startCooldown(60)
             } catch (error) {
-                this.formError = error.body?.message || error.message || 'Failed to send verification'
+                this.formError =
+                    error.body?.message ||
+                    error.body?.detail ||
+                    error.message ||
+                    'Failed to send verification'
                 if (error.status === 429) {
                     this.startCooldown(60)
                 }

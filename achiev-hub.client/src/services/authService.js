@@ -1,4 +1,4 @@
-import { postJson } from '@/services/http'
+import { getJson, postJson } from '@/services/http'
 import { clearSession, setSession } from '@/lib/session'
 import { getPlayer } from '@/services/playersService'
 
@@ -33,6 +33,10 @@ export async function login(steamId, password) {
     return { ...data, user }
 }
 
+export async function getRegistrationOptions() {
+    return getJson('/api/register/options')
+}
+
 export async function validateSteam(steamId) {
     return postJson('/api/register/validate-steam', { steamId })
 }
@@ -43,6 +47,23 @@ export async function sendVerification(email, steamId) {
 
 export async function confirmCode(email, code) {
     return postJson('/api/register/confirm-code', { email, code })
+}
+
+export async function sendPasswordResetCode(email, steamId) {
+    return postJson('/api/password-reset/send-code', { email, steamId })
+}
+
+export async function confirmPasswordResetCode(email, steamId, code) {
+    return postJson('/api/password-reset/confirm-code', { email, steamId, code })
+}
+
+export async function resetPassword({ steamId, email, password, passwordResetToken }) {
+    return postJson('/api/password-reset/reset', {
+        steamId,
+        email,
+        password,
+        passwordResetToken
+    })
 }
 
 export async function register({ steamId, email, password, emailVerifiedToken }) {

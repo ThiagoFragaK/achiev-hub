@@ -27,6 +27,7 @@ public class RegistrationService : IRegistrationService
     private readonly IRepository<User> _users;
     private readonly IRepository<EmailVerification> _verifications;
     private readonly IEmailSender _emailSender;
+    private readonly IEmailAddressValidator _emailAddressValidator;
     private readonly AuthOptions _authOptions;
     private readonly ISteamApiClient _steamApiClient;
     private readonly ISteamSyncClient _steamSyncClient;
@@ -37,6 +38,7 @@ public class RegistrationService : IRegistrationService
         IRepository<User> users,
         IRepository<EmailVerification> verifications,
         IEmailSender emailSender,
+        IEmailAddressValidator emailAddressValidator,
         IOptions<AuthOptions> authOptions,
         ISteamApiClient steamApiClient,
         ISteamSyncClient steamSyncClient,
@@ -46,6 +48,7 @@ public class RegistrationService : IRegistrationService
         _users = users;
         _verifications = verifications;
         _emailSender = emailSender;
+        _emailAddressValidator = emailAddressValidator;
         _authOptions = authOptions.Value;
         _steamApiClient = steamApiClient;
         _steamSyncClient = steamSyncClient;
@@ -132,7 +135,11 @@ public class RegistrationService : IRegistrationService
             }
         }
 
-        // 8-digit code (was 6) for higher entropy.
+        if (!await _emailAddressValidator.IsValidForDeliveryAsync(normalizedEmail, cancellationToken))
+        {
+            return AuthResult.Fail("Email address is invalid or cannot be used.", 422);
+        }
+
         var code = RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString();
         var codeHash = HashValue(code);
 
