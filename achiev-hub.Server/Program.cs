@@ -58,7 +58,8 @@ if (builder.Environment.IsDevelopment())
 builder.Services.Configure<SteamApiOptions>(builder.Configuration.GetSection(SteamApiOptions.SectionName));
 builder.Services.Configure<SteamOpenIdOptions>(builder.Configuration.GetSection(SteamOpenIdOptions.SectionName));
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
-builder.Services.Configure<SendGridOptions>(builder.Configuration.GetSection(SendGridOptions.SectionName));
+builder.Services.Configure<PostmarkOptions>(builder.Configuration.GetSection(PostmarkOptions.SectionName));
+builder.Services.Configure<ZeroBounceOptions>(builder.Configuration.GetSection(ZeroBounceOptions.SectionName));
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"));
 builder.Services.Configure<StartupHealthCheckOptions>(builder.Configuration.GetSection(StartupHealthCheckOptions.SectionName));
@@ -66,6 +67,10 @@ builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddHttpClient<ISteamApiClient, SteamApiClient>();
+builder.Services.AddHttpClient<IEmailAddressValidator, ZeroBounceEmailValidator>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(35);
+});
 builder.Services.AddHttpClient("SteamOpenId");
 builder.Services.AddScoped<IAuthOneTimeTokenRepository, AuthOneTimeTokenRepository>();
 builder.Services.AddScoped<ISteamOpenIdValidator>(sp =>
@@ -110,7 +115,7 @@ builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IUserStatsService, UserStatsService>();
 builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
 builder.Services.AddScoped<IRegistrationService, RegistrationService>();
-builder.Services.AddScoped<IEmailSender, SendGridEmailSender>();
+builder.Services.AddScoped<IEmailSender, PostmarkEmailSender>();
 builder.Services.AddScoped<IGameService, GameService>();
 builder.Services.AddScoped<IAchievementService, AchievementService>();
 builder.Services.AddScoped<IGoalService, GoalService>();

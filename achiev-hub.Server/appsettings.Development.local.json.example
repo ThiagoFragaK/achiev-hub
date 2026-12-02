@@ -14,6 +14,14 @@
   "SteamApi": {
     "ApiKey": "YOUR_STEAM_API_KEY"
   },
+  "Postmark": {
+    "ServerToken": "YOUR_POSTMARK_SERVER_TOKEN",
+    "FromEmail": "noreply@example.com",
+    "FromName": "Achievements Hub"
+  },
+  "ZeroBounce": {
+    "ApiKey": "YOUR_ZEROBOUNCE_API_KEY"
+  },
   "RabbitMQ": {
     "Host": "localhost",
     "Port": 5672,
