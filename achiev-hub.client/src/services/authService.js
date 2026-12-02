@@ -1,4 +1,4 @@
-import { postJson } from '@/services/http'
+import { getJson, postJson } from '@/services/http'
 import { clearSession, setSession } from '@/lib/session'
 import { getPlayer } from '@/services/playersService'
 
@@ -31,6 +31,10 @@ export async function login(steamId, password) {
     const user = await attachSteamProfile(data.user)
     setSession({ user })
     return { ...data, user }
+}
+
+export async function getRegistrationOptions() {
+    return getJson('/api/register/options')
 }
 
 export async function validateSteam(steamId) {

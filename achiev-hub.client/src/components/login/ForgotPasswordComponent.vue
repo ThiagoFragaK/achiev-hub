@@ -14,7 +14,7 @@
 
             <h1 class="h5 text-center mb-3">Reset password</h1>
 
-            <form @submit.prevent>
+            <form @submit.prevent="onFormSubmit">
                 <div class="mb-3">
                     <label class="form-label fw-semibold" for="resetSteamId">Steam ID</label>
                     <input
@@ -261,6 +261,9 @@ export default {
 
             return !this.fieldErrors.password && !this.fieldErrors.confirmPassword
         },
+        onFormSubmit() {
+            // Enter in inputs must not reload the page; buttons drive the flow.
+        },
         onCancel() {
             this.$router.push({ name: 'login' })
         },
@@ -287,7 +290,10 @@ export default {
                 this.startCooldown(60)
             } catch (error) {
                 this.formError =
-                    error.body?.message || error.message || 'Failed to send reset code'
+                    error.body?.message ||
+                    error.body?.detail ||
+                    error.message ||
+                    'Failed to send reset code'
                 if (error.status === 429) {
                     this.startCooldown(60)
                 }

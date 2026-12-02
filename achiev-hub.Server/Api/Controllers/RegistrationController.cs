@@ -2,6 +2,7 @@ using achiev_hub.Server.Application.Auth;
 using achiev_hub.Server.Application.Auth.Interfaces;
 using achiev_hub.Server.Application.Steam.Interfaces;
 using achiev_hub.Server.Infrastructure.Auth;
+using achiev_hub.Server.Infrastructure.Options;
 using achiev_hub.Server.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,15 +19,28 @@ public class RegistrationController : ControllerBase
     private readonly IRegistrationService _service;
     private readonly ISyncStatusService _syncStatusService;
     private readonly JwtSettings _jwtSettings;
+    private readonly AuthOptions _authOptions;
 
     public RegistrationController(
         IRegistrationService service,
         ISyncStatusService syncStatusService,
-        IOptions<JwtSettings> jwtSettings)
+        IOptions<JwtSettings> jwtSettings,
+        IOptions<AuthOptions> authOptions)
     {
         _service = service;
         _syncStatusService = syncStatusService;
         _jwtSettings = jwtSettings.Value;
+        _authOptions = authOptions.Value;
+    }
+
+    [AllowAnonymous]
+    [HttpGet("options")]
+    public IActionResult GetOptions()
+    {
+        return Ok(new
+        {
+            requireEmailVerification = _authOptions.RequireEmailVerification
+        });
     }
 
     [AllowAnonymous]

@@ -2,6 +2,7 @@ using achiev_hub.Server.Application.Common.Interfaces;
 using achiev_hub.Server.Infrastructure.Options;
 using Microsoft.Extensions.Options;
 using PostmarkDotNet;
+using PostmarkDotNet.Exceptions;
 
 namespace achiev_hub.Server.Infrastructure.Email;
 
@@ -47,15 +48,43 @@ public class PostmarkEmailSender : IEmailSender
         };
 
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await client.SendMessageAsync(message);
 
-        if (result.Status != PostmarkStatus.Success)
+        try
         {
-            _logger.LogError(
-                "Postmark failed with status {Status}: {Message}",
-                result.Status,
-                result.Message);
-            throw new InvalidOperationException("Failed to send verification email.");
+            var result = await client.SendMessageAsync(message);
+            if (result.Status != PostmarkStatus.Success)
+            {
+                _logger.LogError(
+                    "Postmark failed with status {Status}: {Message}",
+                    result.Status,
+                    result.Message);
+                throw new InvalidOperationException(UserFacingSendFailure(result.Message));
+            }
         }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch (PostmarkValidationException ex)
+        {
+            _logger.LogError(ex, "Postmark rejected email to {Email}", toEmail);
+            throw new InvalidOperationException(UserFacingSendFailure(ex.Message), ex);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Postmark send threw for {Email}", toEmail);
+            throw new InvalidOperationException("Failed to send verification email.", ex);
+        }
+    }
+
+    private static string UserFacingSendFailure(string? providerMessage)
+    {
+        if (!string.IsNullOrWhiteSpace(providerMessage)
+            && providerMessage.Contains("pending approval", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Email provider is pending approval and cannot send to that address yet. Use an address on your verified sending domain, or wait for Postmark approval.";
+        }
+
+        return "Failed to send verification email.";
     }
 }
