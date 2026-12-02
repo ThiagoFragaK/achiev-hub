@@ -25,7 +25,6 @@ public sealed class SecurityHeadersMiddleware
         headers["X-Frame-Options"] = "DENY";
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
 
-        // Always no-store on API routes — auth may not have run yet when this middleware executes.
         if (context.Request.Path.StartsWithSegments("/api"))
         {
             headers["Cache-Control"] = "no-store";
@@ -40,7 +39,7 @@ public sealed class SecurityHeadersMiddleware
             headers["Content-Security-Policy"] =
                 "default-src 'self'; " +
                 "img-src 'self' data: https://media.steampowered.com https://shared.akamai.steamstatic.com; " +
-                "style-src 'self'; " +
+                "style-src 'self' 'unsafe-inline'; " +
                 "script-src 'self'; " +
                 "object-src 'none'; " +
                 "base-uri 'self'; " +
