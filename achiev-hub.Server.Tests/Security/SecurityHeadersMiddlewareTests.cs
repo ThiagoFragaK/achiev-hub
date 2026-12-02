@@ -19,7 +19,9 @@ public class SecurityHeadersMiddlewareTests
 
         Assert.Equal("nosniff", context.Response.Headers["X-Content-Type-Options"]);
         Assert.Equal("DENY", context.Response.Headers["X-Frame-Options"]);
-        Assert.Contains("object-src 'none'", context.Response.Headers["Content-Security-Policy"].ToString());
+        var csp = context.Response.Headers["Content-Security-Policy"].ToString();
+        Assert.Contains("object-src 'none'", csp);
+        Assert.Contains("style-src 'self' 'unsafe-inline'", csp);
     }
 
     [Fact]
