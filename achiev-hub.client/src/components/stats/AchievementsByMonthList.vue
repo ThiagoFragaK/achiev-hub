@@ -75,7 +75,15 @@
                         height="35"
                         class="rounded"
                     >
-                    {{ data.row.name }}
+                    <button
+                        v-if="achievementIdOf(data.row)"
+                        type="button"
+                        class="btn btn-link p-0 text-start text-decoration-none fw-medium align-baseline"
+                        @click.stop="openAchievement(data.row)"
+                    >
+                        {{ data.row.name }}
+                    </button>
+                    <span v-else>{{ data.row.name }}</span>
                 </div>
             </template>
             <template #cell-gameName="{ data }">
@@ -97,6 +105,7 @@
                 {{ data.row.unlocked || '-' }}
             </template>
         </TableComponent>
+        <AchievementDetailModal ref="achievementDetailModal" />
     </div>
 </template>
 
@@ -104,6 +113,7 @@
 import { formatGlobalPercentage, globalPercentageColorClass } from '@/lib/globalPercentage'
 import { getAchievementsByMonth, getAchievementsForMonth } from '@/services/statsService'
 import TableComponent from '@/components/global/TableComponent.vue'
+import AchievementDetailModal from '@/components/achievements/AchievementDetailModal.vue'
 import {
     applyPagedResult,
     createPagination,
@@ -116,7 +126,8 @@ const PAGE_SIZE = 10
 export default {
     name: 'AchievementsByMonthList',
     components: {
-        TableComponent
+        TableComponent,
+        AchievementDetailModal
     },
     data() {
         return {
@@ -168,9 +179,19 @@ export default {
     methods: {
         formatGlobalPercentage,
         globalPercentageColorClass,
+        achievementIdOf(row) {
+            const id = Number(row?.achievementId ?? row?.id)
+            return Number.isFinite(id) && id > 0 ? id : null
+        },
+        openAchievement(row) {
+            const id = this.achievementIdOf(row)
+            if (id) {
+                this.$refs.achievementDetailModal?.open(id)
+            }
+        },
         pickDefaultMonth(year) {
             const counts = this.seriesByYear.get(year) ?? []
-            for (let month = 12; month >= 1; month--) {
+            for (let month = 1; month <= 12; month++) {
                 if ((counts[month - 1] ?? 0) > 0) {
                     return month
                 }

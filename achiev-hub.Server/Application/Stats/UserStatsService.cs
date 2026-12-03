@@ -181,6 +181,7 @@ public class UserStatsService : IUserStatsService
             var appId = int.TryParse(row.GameSteamId, out var parsed) ? parsed : 0;
             return new RecentAchievementDto
             {
+                AchievementId = row.AchievementId,
                 Name = row.AchievementName,
                 Description = row.Description,
                 Icon = SteamMediaUrls.AppIconUrl(row.GameSteamId, row.ImageUrlUnlock),

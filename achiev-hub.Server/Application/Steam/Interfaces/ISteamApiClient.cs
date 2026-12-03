@@ -13,6 +13,5 @@ public interface ISteamApiClient
         CancellationToken cancellationToken = default);
     Task<PlayerAchievementsResult?> GetPlayerAchievementsAsync(string steamId, int appId, CancellationToken cancellationToken = default);
     Task<GameSchema?> GetGameSchemaAsync(int appId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<GlobalAchievementPercentage>?> GetGlobalAchievementPercentagesAsync(int appId, CancellationToken cancellationToken = default);
     Task<StoreGame?> GetStoreGameDetailsAsync(int appId, CancellationToken cancellationToken = default);
 }

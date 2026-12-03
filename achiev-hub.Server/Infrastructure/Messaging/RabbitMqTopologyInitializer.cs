@@ -21,8 +21,7 @@ public sealed class RabbitMqTopologyInitializer : IStartupTask
         (SteamSyncQueueNames.GamesListSync, SteamSyncQueueNames.GamesListSyncDeadLetterExchange, SteamSyncQueueNames.GamesListSyncDeadLetterQueue),
         (SteamSyncQueueNames.UserAchievementsSyncHigh, SteamSyncQueueNames.UserAchievementsSyncHighDeadLetterExchange, SteamSyncQueueNames.UserAchievementsSyncHighDeadLetterQueue),
         (SteamSyncQueueNames.UserAchievementsSyncLow, SteamSyncQueueNames.UserAchievementsSyncLowDeadLetterExchange, SteamSyncQueueNames.UserAchievementsSyncLowDeadLetterQueue),
-        (SteamSyncQueueNames.SyncLibrary, SteamSyncQueueNames.SyncLibraryDeadLetterExchange, SteamSyncQueueNames.SyncLibraryDeadLetterQueue),
-        (SteamSyncQueueNames.GlobalAchievementUpdate, SteamSyncQueueNames.GlobalAchievementUpdateDeadLetterExchange, SteamSyncQueueNames.GlobalAchievementUpdateDeadLetterQueue)
+        (SteamSyncQueueNames.SyncLibrary, SteamSyncQueueNames.SyncLibraryDeadLetterExchange, SteamSyncQueueNames.SyncLibraryDeadLetterQueue)
     ];
 
     private readonly IRabbitMqConnectionFactory _connectionFactory;
