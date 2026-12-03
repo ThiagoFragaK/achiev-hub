@@ -22,6 +22,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<UsersAchievement> UsersAchievements => Set<UsersAchievement>();
     public DbSet<GoalAchievement> GoalAchievements => Set<GoalAchievement>();
     public DbSet<UserSyncStatus> UserSyncStatuses => Set<UserSyncStatus>();
+    public DbSet<SyncErrorLog> SyncErrorLogs => Set<SyncErrorLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
