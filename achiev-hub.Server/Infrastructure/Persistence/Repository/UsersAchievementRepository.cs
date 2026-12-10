@@ -238,6 +238,7 @@ public class UsersAchievementRepository : IUsersAchievementRepository
             .Take(take)
             .Select(ua => new RecentAchievementRow
             {
+                AchievementId = ua.AchievementId,
                 AchievementName = ua.Achievement.Name,
                 Description = ua.Achievement.Description,
                 ImageUrlUnlock = ua.Achievement.ImageUrlUnlock,
