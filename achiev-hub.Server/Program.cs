@@ -90,6 +90,7 @@ builder.Services.AddSingleton<IStartupHealthCheck, RabbitMqHealthCheck>();
 builder.Services.AddSingleton<IStartupTask, RabbitMqTopologyInitializer>();
 builder.Services.AddSingleton<StartupOrchestrator>();
 builder.Services.AddHostedService<AuthDataPurgeWorker>();
+builder.Services.AddHostedService<SyncErrorLogPurgeWorker>();
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
