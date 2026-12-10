@@ -10,4 +10,10 @@ public class RabbitMqOptions
     public string Password { get; set; } = "guest";
     public string VirtualHost { get; set; } = "/";
     public string? Url { get; set; }
+
+    /// <summary>
+    /// AMQP heartbeat interval in seconds. Client sends frames about every half of this
+    /// when idle (60 → ~30s egress; 120 → ~60s). Explicit so idle square-wave traffic is tunable.
+    /// </summary>
+    public int HeartbeatSeconds { get; set; } = 120;
 }

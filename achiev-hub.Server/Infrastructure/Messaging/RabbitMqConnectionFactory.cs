@@ -22,18 +22,27 @@ public sealed class RabbitMqConnectionFactory : IRabbitMqConnectionFactory
 
     private ConnectionFactory CreateFactory()
     {
+        ConnectionFactory factory;
         if (!string.IsNullOrWhiteSpace(_options.Url))
         {
-            return new ConnectionFactory { Uri = new Uri(_options.Url) };
+            factory = new ConnectionFactory { Uri = new Uri(_options.Url) };
+        }
+        else
+        {
+            factory = new ConnectionFactory
+            {
+                HostName = _options.Host,
+                Port = _options.Port,
+                UserName = _options.Username,
+                Password = _options.Password,
+                VirtualHost = string.IsNullOrWhiteSpace(_options.VirtualHost) ? "/" : _options.VirtualHost
+            };
         }
 
-        return new ConnectionFactory
-        {
-            HostName = _options.Host,
-            Port = _options.Port,
-            UserName = _options.Username,
-            Password = _options.Password,
-            VirtualHost = string.IsNullOrWhiteSpace(_options.VirtualHost) ? "/" : _options.VirtualHost
-        };
+        // Default was implicit 60s (~30s idle frames). Explicit HeartbeatSeconds (default 120)
+        // moves idle egress to ~60s so Railway square-wave can be correlated to AMQP heartbeats.
+        var heartbeatSeconds = _options.HeartbeatSeconds > 0 ? _options.HeartbeatSeconds : 120;
+        factory.RequestedHeartbeat = TimeSpan.FromSeconds(heartbeatSeconds);
+        return factory;
     }
 }
