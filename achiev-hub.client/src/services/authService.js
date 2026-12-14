@@ -13,7 +13,7 @@ async function attachSteamProfile(user) {
         return {
             ...user,
             personaName: player?.personaName || user.personaName,
-            avatar: player?.avatar || user.avatar
+            avatar: player?.avatarFull || player?.avatar || user.avatar
         }
     } catch {
         return user

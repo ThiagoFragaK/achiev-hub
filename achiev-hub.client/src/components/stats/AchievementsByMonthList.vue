@@ -189,21 +189,23 @@ export default {
                 this.$refs.achievementDetailModal?.open(id)
             }
         },
-        pickDefaultMonth(year) {
-            const counts = this.seriesByYear.get(year) ?? []
-            for (let month = 1; month <= 12; month++) {
-                if ((counts[month - 1] ?? 0) > 0) {
-                    return month
-                }
-            }
-            return 1
+        pickInitialYearAndMonth() {
+            const now = new Date()
+            const currentYear = now.getFullYear()
+            const currentMonth = now.getMonth() + 1
+            const year = this.availableYears.includes(currentYear)
+                ? currentYear
+                : this.availableYears[0]
+            const month = year === currentYear ? currentMonth : 1
+            return { year, month }
         },
         async selectYear(year) {
             if (this.selectedYear === year) {
                 return
             }
             this.selectedYear = year
-            this.selectedMonth = this.pickDefaultMonth(year)
+            // Year changes always land on January; initial open uses current month.
+            this.selectedMonth = 1
             this.table.pagination.currentPage = 1
             await this.loadAchievements()
         },
@@ -261,8 +263,9 @@ export default {
                     this.table.isLoading = false
                     return
                 }
-                this.selectedYear = this.availableYears[0]
-                this.selectedMonth = this.pickDefaultMonth(this.selectedYear)
+                const initial = this.pickInitialYearAndMonth()
+                this.selectedYear = initial.year
+                this.selectedMonth = initial.month
                 this.table.pagination.currentPage = 1
                 await this.loadAchievements()
             } catch (err) {

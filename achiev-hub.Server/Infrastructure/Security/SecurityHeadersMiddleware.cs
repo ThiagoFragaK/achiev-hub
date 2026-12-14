@@ -38,7 +38,7 @@ public sealed class SecurityHeadersMiddleware
         {
             headers["Content-Security-Policy"] =
                 "default-src 'self'; " +
-                "img-src 'self' data: https://media.steampowered.com https://shared.akamai.steamstatic.com; " +
+                "img-src 'self' data: https://media.steampowered.com https://shared.akamai.steamstatic.com https://avatars.steamstatic.com https://avatars.akamai.steamstatic.com https://cdn.cloudflare.steamstatic.com https://steamcdn-a.akamaihd.net; " +
                 "style-src 'self' 'unsafe-inline'; " +
                 "script-src 'self'; " +
                 "object-src 'none'; " +

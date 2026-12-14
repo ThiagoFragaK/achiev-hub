@@ -153,10 +153,10 @@ export default {
                 const player = await getPlayer(steamId)
                 mergeUser({
                     personaName: player?.personaName || this.user.personaName,
-                    avatar: player?.avatar || this.user.avatar
+                    avatar: player?.avatarFull || player?.avatar || this.user.avatar
                 })
             } catch {
-                // Keep session fallbacks if Steam profile is unavailable.
+                console.error('Failed to load Steam profile')
             }
         },
         async logout() {
