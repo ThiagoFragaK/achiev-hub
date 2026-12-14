@@ -61,6 +61,15 @@
                         data-bs-popper="static"
                     >
                         <li>
+                            <button
+                                type="button"
+                                class="dropdown-item text-danger"
+                                @click="onRemoveAccount"
+                            >
+                                Remove account
+                            </button>
+                        </li>
+                        <li>
                             <button type="button" class="dropdown-item text-danger" @click="logout">
                                 Logout
                             </button>
@@ -70,18 +79,62 @@
             </div>
         </div>
     </nav>
+
+    <div
+        v-if="removeAccountError"
+        class="container mt-3"
+        role="alert"
+    >
+        <div class="alert alert-danger py-2 mb-0 d-flex justify-content-between align-items-center gap-2">
+            <span>{{ removeAccountError }}</span>
+            <button
+                type="button"
+                class="btn-close"
+                aria-label="Dismiss"
+                @click="removeAccountError = ''"
+            />
+        </div>
+    </div>
+
+    <ConfirmModal
+        id="remove-account-confirm"
+        ref="removeAccountModal"
+        title="Remove account"
+        message="This permanently deletes your account, games progress, achievements, and goals. Type DELETE to confirm."
+        confirm-word="DELETE"
+        confirm-prompt="Type DELETE to confirm"
+        confirm-text="Remove account"
+        cancel-text="Cancel"
+        confirm-variant="danger"
+        @confirm="confirmRemoveAccount"
+    />
+
+    <PageLoadingOverlay
+        :show="isRemovingAccount"
+        fixed
+        color="light"
+        message="Removing your account…"
+    />
 </template>
 
 <script>
-import { logout } from '@/services/authService'
+import ConfirmModal from '@/components/global/ConfirmModal.vue'
+import PageLoadingOverlay from '@/components/global/PageLoadingOverlay.vue'
+import { deleteAccount, logout } from '@/services/authService'
 import { useSession, mergeUser } from '@/lib/session'
 import { getPlayer } from '@/services/playersService'
 
 export default {
     name: 'AppHeader',
+    components: {
+        ConfirmModal,
+        PageLoadingOverlay
+    },
     data() {
         return {
             isUserMenuOpen: false,
+            isRemovingAccount: false,
+            removeAccountError: '',
             session: useSession(),
             links: [
                 { to: '/', label: 'Home', name: 'home' },
@@ -157,6 +210,24 @@ export default {
                 })
             } catch {
                 console.error('Failed to load Steam profile')
+            }
+        },
+        onRemoveAccount() {
+            this.isUserMenuOpen = false
+            this.removeAccountError = ''
+            this.$refs.removeAccountModal?.open()
+        },
+        async confirmRemoveAccount() {
+            this.$refs.removeAccountModal?.close()
+            this.removeAccountError = ''
+            this.isRemovingAccount = true
+            try {
+                await deleteAccount()
+                await this.$router.replace({ name: 'login' })
+            } catch (err) {
+                this.removeAccountError = err?.message || 'Failed to remove account.'
+            } finally {
+                this.isRemovingAccount = false
             }
         },
         async logout() {

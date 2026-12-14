@@ -2,6 +2,7 @@
     <div
         v-if="show"
         class="page-loading-overlay"
+        :class="{ 'page-loading-overlay--fixed': fixed }"
         role="status"
         aria-live="polite"
         aria-busy="true"
@@ -33,6 +34,10 @@ export default {
         color: {
             type: String,
             default: 'primary'
+        },
+        fixed: {
+            type: Boolean,
+            default: false
         }
     }
 }
@@ -47,6 +52,11 @@ export default {
     align-items: center;
     justify-content: center;
     background: rgba(0, 0, 0, 0.6);
+}
+
+.page-loading-overlay--fixed {
+    position: fixed;
+    z-index: 2000;
 }
 
 .page-loading-overlay__content {

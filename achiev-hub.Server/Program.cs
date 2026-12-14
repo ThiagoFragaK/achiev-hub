@@ -112,6 +112,7 @@ builder.Services.AddScoped<IPlayersService, PlayersService>();
 builder.Services.AddScoped<IGamesService, GamesService>();
 builder.Services.AddScoped<ISteamSyncService, SteamSyncService>();
 builder.Services.AddScoped<ISyncStatusService, SyncStatusService>();
+builder.Services.AddScoped<IUserDataPurger, UserDataPurger>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IUserStatsService, UserStatsService>();
 builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
