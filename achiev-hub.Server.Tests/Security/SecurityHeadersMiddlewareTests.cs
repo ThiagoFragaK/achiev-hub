@@ -22,6 +22,7 @@ public class SecurityHeadersMiddlewareTests
         var csp = context.Response.Headers["Content-Security-Policy"].ToString();
         Assert.Contains("object-src 'none'", csp);
         Assert.Contains("style-src 'self' 'unsafe-inline'", csp);
+        Assert.Contains("https://avatars.steamstatic.com", csp);
     }
 
     [Fact]
