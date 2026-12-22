@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using achiev_hub.Server.Application.Auth;
 using achiev_hub.Server.Application.Auth.Interfaces;
+using achiev_hub.Server.Application.Users.Interfaces;
 using achiev_hub.Server.Infrastructure.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,13 +16,16 @@ namespace achiev_hub.Server.Api.Controllers;
 public class AuthenticationController : ControllerBase
 {
     private readonly IAuthenticationService _authenticationService;
+    private readonly IUserService _users;
     private readonly JwtSettings _jwtSettings;
 
     public AuthenticationController(
         IAuthenticationService AuthenticationService,
+        IUserService users,
         IOptions<JwtSettings> jwtSettings)
     {
         _authenticationService = AuthenticationService;
+        _users = users;
         _jwtSettings = jwtSettings.Value;
     }
 
@@ -79,6 +83,21 @@ public class AuthenticationController : ControllerBase
         await _authenticationService.LogoutAsync(userId, cancellationToken);
         AuthCookie.Delete(Response, Request);
         return Ok(new { success = true, message = "Logged out successfully" });
+    }
+
+    [Authorize]
+    [HttpDelete("me")]
+    public async Task<IActionResult> DeleteMe(CancellationToken cancellationToken)
+    {
+        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized(new { message = "Invalid token" });
+        }
+
+        await _users.DeleteAsync(userId, cancellationToken);
+        AuthCookie.Delete(Response, Request);
+        return NoContent();
     }
 
     private object IssueSession(LoginResponseDto login)

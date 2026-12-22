@@ -1,4 +1,4 @@
-import { getJson, postJson } from '@/services/http'
+import { deleteJson, getJson, postJson } from '@/services/http'
 import { clearSession, setSession } from '@/lib/session'
 import { getPlayer } from '@/services/playersService'
 
@@ -92,6 +92,11 @@ export async function logout() {
     } finally {
         clearSession()
     }
+}
+
+export async function deleteAccount() {
+    await deleteJson('/api/me')
+    clearSession()
 }
 
 export function beginSteamOpenIdLogin() {

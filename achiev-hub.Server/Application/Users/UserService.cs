@@ -1,9 +1,11 @@
 using achiev_hub.Server.Application.Auth;
 using achiev_hub.Server.Application.Common;
 using achiev_hub.Server.Application.Common.Interfaces;
+using achiev_hub.Server.Application.Games;
 using achiev_hub.Server.Application.Users.Interfaces;
 using achiev_hub.Server.Domain.Entities;
 using achiev_hub.Server.Domain.Enums;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace achiev_hub.Server.Application.Users;
 
@@ -11,11 +13,19 @@ public class UserService : IUserService
 {
     private readonly IRepository<User> _users;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IUserDataPurger _userDataPurger;
+    private readonly IMemoryCache _cache;
 
-    public UserService(IRepository<User> users, IUnitOfWork unitOfWork)
+    public UserService(
+        IRepository<User> users,
+        IUnitOfWork unitOfWork,
+        IUserDataPurger userDataPurger,
+        IMemoryCache cache)
     {
         _users = users;
         _unitOfWork = unitOfWork;
+        _userDataPurger = userDataPurger;
+        _cache = cache;
     }
 
     public async Task<UserDto> GetByIdAsync(int id, CancellationToken cancellationToken = default)
@@ -86,8 +96,19 @@ public class UserService : IUserService
     public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
     {
         var user = await GetRequiredAsync(id, cancellationToken);
+        var email = user.Email;
+        var steamId = user.SteamId;
+
+        await _userDataPurger.PurgeAsync(user.Id, email, steamId, cancellationToken);
+
         _users.Remove(user);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        _cache.Remove($"token_version:{id}");
+        if (!string.IsNullOrWhiteSpace(steamId))
+        {
+            _cache.Remove(RecentGamesCacheKeys.ForSteamId(steamId));
+        }
     }
 
     private async Task<User> GetRequiredAsync(int id, CancellationToken cancellationToken)
